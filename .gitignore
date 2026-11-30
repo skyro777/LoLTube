@@ -24,3 +24,9 @@ captures/
 runlogs/
 *.zip
 local.properties
+
+# Titan (.NET) build output
+titan/**/bin/
+titan/**/obj/
+titan/**/out/
+titan/**/*.user

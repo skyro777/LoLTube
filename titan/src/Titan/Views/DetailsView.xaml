@@ -1,0 +1,91 @@
+<UserControl x:Class="Titan.Views.DetailsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:Titan.UI"
+             Focusable="True"
+             PreviewKeyDown="OnRootKeyDown">
+    <Grid Background="{StaticResource WindowBgBrush}">
+        <Rectangle Fill="{StaticResource WindowTintBrush}" IsHitTestVisible="False" IsEnabled="False" Stretch="Fill"/>
+
+        <ScrollViewer x:Name="MainScroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+            <StackPanel>
+                <!-- ── hero: backdrop (Ken-Burns) + straddling poster + title/meta ── -->
+                <Grid x:Name="HeroHost" Height="470" ClipToBounds="True">
+                    <Image x:Name="BackdropImage" Height="352" VerticalAlignment="Top"
+                           Stretch="UniformToFill" RenderTransformOrigin="0.5,0.5"/>
+                    <Rectangle Height="352" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#00060609" Offset="0"/>
+                                <GradientStop Color="#99060609" Offset="0.55"/>
+                                <GradientStop Color="#F2060609" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Border x:Name="PosterHost" Width="176" Height="264" VerticalAlignment="Bottom"
+                            Margin="24,0,0,16" CornerRadius="12" Background="#101220"
+                            BorderBrush="#232636" BorderThickness="1">
+                        <Image x:Name="PosterImage" Stretch="UniformToFill"/>
+                    </Border>
+                    <StackPanel x:Name="TitlePanel" VerticalAlignment="Bottom" Margin="216,0,24,48">
+                        <Image x:Name="LogoImage" MaxHeight="100" MaxWidth="520"
+                               VerticalAlignment="Bottom" Visibility="Collapsed"/>
+                        <TextBlock x:Name="TitleText" FontFamily="{StaticResource TitleFont}"
+                                   FontSize="34" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
+                                   TextWrapping="Wrap" MaxHeight="140" TextTrimming="CharacterEllipsis"/>
+                        <WrapPanel x:Name="MetaChips" Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ── body ── -->
+                <StackPanel Margin="24,18,24,56">
+                    <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" MaxHeight="66"
+                               TextTrimming="CharacterEllipsis" FontSize="13.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <Button x:Name="MoreButton" Content="more" Margin="0,6,0,0" MinHeight="36"
+                            Click="OnMoreClick" FontSize="12.5"
+                            HorizontalAlignment="Left" Padding="10,4,10,6"/>
+
+                    <StackPanel x:Name="PeopleHost" Margin="0,14,0,0"/>
+
+                    <!-- play section -->
+                    <StackPanel x:Name="PlaySection" Margin="0,22,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox x:Name="ProviderBox" Width="300" HorizontalAlignment="Left"
+                                      SelectionChanged="OnProviderChanged"/>
+                        </StackPanel>
+                        <Grid Margin="0,10,0,0">
+                            <Button x:Name="PlayButton" Height="56" MinHeight="56" FontSize="16"
+                                    Style="{StaticResource GradientButtonStyle}" Click="OnPlayClick"/>
+                        </Grid>
+                        <Button x:Name="StartOverButton" Content="Start over" Margin="0,8,0,0"
+                                FontSize="12.5" HorizontalAlignment="Left" Visibility="Collapsed"
+                                Click="OnStartOverClick"/>
+                    </StackPanel>
+
+                    <!-- episodes -->
+                    <StackPanel x:Name="EpisodesHost" Margin="0,26,0,0">
+                        <ui:SectionHeader x:Name="EpisodesHeader" Text="Episodes"/>
+                        <WrapPanel x:Name="SeasonChips" Margin="0,0,0,10"/>
+                        <StackPanel x:Name="EpisodeList"/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ── loading overlay ── -->
+        <Grid x:Name="LoadingOverlay" Visibility="Collapsed" Background="#D9060609" IsHitTestVisible="True">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ui:ModernBufferingControl x:Name="LoadingSpinner" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="LoadingText" Text="Loading…" Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="14" Margin="0,14,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ── back button overlay ── -->
+        <ui:IconButton x:Name="BackButton" Content="&#xE72B;" Margin="12,12,0,0"
+                       HorizontalAlignment="Left" VerticalAlignment="Top" Click="OnBackClick"
+                       Background="#99101220"/>
+    </Grid>
+</UserControl>

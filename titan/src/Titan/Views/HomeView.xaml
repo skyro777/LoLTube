@@ -1,0 +1,117 @@
+<UserControl x:Class="Titan.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:Titan.UI"
+             Focusable="True"
+             PreviewKeyDown="OnRootKeyDown">
+    <Grid Background="{StaticResource WindowBgBrush}">
+        <!-- subtle radial deep-blue/violet tint -->
+        <Rectangle Fill="{StaticResource WindowTintBrush}" IsHitTestVisible="False" IsEnabled="False" Stretch="Fill"/>
+
+        <DockPanel>
+            <Grid DockPanel.Dock="Top">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- ── top bar: logo + wordmark | search | logs | settings ── -->
+                <Grid Grid.Row="0" Margin="16,10,8,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <Border Width="34" Height="34" CornerRadius="9" VerticalAlignment="Center">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#4A5DFF" Offset="0"/>
+                                    <GradientStop Color="#8A3FFC" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <TextBlock Text="&#xE768;" FontFamily="{StaticResource GlyphFont}" FontSize="18"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock x:Name="Wordmark" Text="Titan" Margin="10,0,0,0" VerticalAlignment="Center"
+                                   FontFamily="{StaticResource TitleFont}" FontSize="26" FontWeight="Bold">
+                            <TextBlock.Foreground>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#E9EAF6" Offset="0"/>
+                                    <GradientStop Color="#A9B2FF" Offset="0.55"/>
+                                    <GradientStop Color="#B98AF9" Offset="1"/>
+                                </LinearGradientBrush>
+                            </TextBlock.Foreground>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <Grid Grid.Column="1" Margin="24,0,12,0" MaxWidth="420" HorizontalAlignment="Left">
+                        <TextBox x:Name="SearchBox" TextChanged="OnSearchTextChanged" KeyDown="OnSearchKeyDown"/>
+                        <TextBlock x:Name="SearchHint" Text="Search movies &amp; series…"
+                                   Foreground="{StaticResource TextFaintBrush}" FontSize="14"
+                                   Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    </Grid>
+
+                    <ui:IconButton x:Name="LogsButton" Grid.Column="2" Click="OnLogsClick"
+                                   Content="Logs" FontFamily="{StaticResource BodyFont}" FontSize="12.5"
+                                   MinWidth="44"/>
+                    <ui:IconButton x:Name="SettingsButton" Grid.Column="3" Click="OnSettingsClick"
+                                   Content="&#xE713;"/>
+                </Grid>
+
+                <!-- ── segmented pill tabs ── -->
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left"
+                            Margin="16,8,16,4">
+                    <Border CornerRadius="999" Background="#E614162A" BorderBrush="#2A2D42"
+                            BorderThickness="1" Padding="4,4,4,4">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="TabHome" Content="Home" Style="{StaticResource TabPillStyle}" Click="OnTabClick"/>
+                            <Button x:Name="TabMovies" Content="Movies" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0"/>
+                            <Button x:Name="TabSeries" Content="Series" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- ── content scroller (smooth panning + infinite scroll) ── -->
+            <ScrollViewer x:Name="MainScroll" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          PanningMode="VerticalOnly"
+                          ScrollChanged="OnMainScrollChanged"
+                          PreviewMouseWheel="OnMainPreviewMouseWheel">
+                <StackPanel x:Name="ContentRoot" Margin="16,6,16,48">
+
+                    <!-- hero carousel -->
+                    <Grid x:Name="HeroHost" Height="360" Margin="0,4,0,0"/>
+
+                    <!-- continue watching -->
+                    <StackPanel x:Name="ContinueHost"/>
+
+                    <!-- catalog rows -->
+                    <StackPanel x:Name="RowsHost"/>
+
+                    <!-- genre chips + grid -->
+                    <StackPanel x:Name="GridHost">
+                        <WrapPanel x:Name="GenreChips" Margin="0,4,0,12"/>
+                        <WrapPanel x:Name="GridPanel"/>
+                        <StackPanel x:Name="GridMoreHint" Visibility="Collapsed" Margin="0,6,0,0">
+                            <TextBlock Text="Loading more…" Foreground="{StaticResource TextFaintBrush}" FontSize="12.5"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- search results -->
+                    <StackPanel x:Name="SearchHost" Visibility="Collapsed">
+                        <ui:SectionHeader x:Name="SearchHeader" Text="Search results"/>
+                        <WrapPanel x:Name="SearchPanel"/>
+                        <TextBlock x:Name="SearchEmpty" Visibility="Collapsed" Margin="0,18,0,18"
+                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="14"
+                                   Text="No results."/>
+                    </StackPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>

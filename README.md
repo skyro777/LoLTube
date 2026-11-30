@@ -6,12 +6,27 @@
 
 ## Downloads
 
-Grab the APK from the [**Latest Build** release](../../releases/tag/latest):
+**Two apps now live in this repo: LoLTube (Android 9+, TV/phone) and Titan (Windows 10/11).**
+
+**Android — grab the APK from the [**Latest Build** release](../../releases/tag/latest):**
 
 - **`LoLTube-release.apk`** — signed release build, best playback performance (this is the one you want)
 - `LoLTube-debug.apk` — diagnostics build
 
-Every push to `main` rebuilds it automatically (GitHub Actions).
+**Windows — grab `Titan-win-x64.zip` from the [**Titan Latest Build** release](../../releases/tag/titan-latest):**
+
+- Extract anywhere, run **`Titan.exe`** — self-contained .NET 8 + bundled mpv, no installs needed (WebView2 is preinstalled on Windows 10/11).
+- Same brain as the Android app: catalog, the 3-source ladder, mapple's 13 sources under direct control, **the exact buffer-engine constants** (Deep 4K profile, 45–120 s read-ahead, LRU disk cache, 4K lock), site-synced subtitles with fresh-token doctrine — in a modern near-black blue/violet desktop UI with mouse + keyboard.
+
+Every push to `main` rebuilds both automatically (GitHub Actions: `build.yml` for the APK, `build-windows.yml` for Titan).
+
+## Titan — the Windows 10/11 port (new)
+
+Titan is the desktop companion: **modern dark gradient theme** (pitch-black base with deep-blue→violet accents), smooth 60 fps animations, hero carousel + poster rows + continue-watching, a full player (seek bar with live-seek, volume, quality/subs/episodes/aspect/source menus, up-next, stats, stats panel) and the **WebView2-embedded site players** as last resort — the same hook JS runs byte-identical (WebView2 is Chromium, like Android's WebView).
+
+Architecture: `PlayerController` orchestrates `StreamResolver` → offscreen `WebViewHarvester` (embeds + harvests manifests + subtitles + the mapple probe table) → `StreamProxy` (**the buffer engine as a loopback HTTP proxy**: single adaptive read-ahead worker, LRU disk cache 250–800 MB, master-playlist cap rewriting for the 4K lock, mapple client-stream follow) → **mpv** (spawned `mpv.exe`, HWND-reparented, JSON IPC) renders. Full map: [`docs/titan-architecture.md`](docs/titan-architecture.md).
+
+**Windows Defender note:** Titan is unsigned-by-a-CA self-signed (no OV certificate yet), so SmartScreen may show "Windows protected your PC" on first run — click *More info → Run anyway*. If Defender quarantines the file (rare), Restore + *Allow on device* from Protection History; you can also submit the hash to Microsoft at aka.ms/filesubmission — every release is a fresh hash, so a clean one may briefly re-warn until reputation builds.
 
 ## What's new in v0.12.0 — subtitles that actually arrive, mapple under direct control
 

@@ -1,0 +1,21 @@
+<Window x:Class="Titan.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Titan"
+        Width="1280" Height="800" MinWidth="1280" MinHeight="800"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized"
+        ResizeMode="CanResize" WindowStyle="SingleBorderWindow"
+        Background="{StaticResource WindowBgBrush}"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        SourceInitialized="OnSourceInitialized">
+    <Grid>
+        <!-- base layered gradient comes from Window.Background;
+             subtle deep-blue/violet radial tint on top -->
+        <Rectangle Fill="{StaticResource WindowTintBrush}" IsHitTestVisible="False"
+                   Stretch="Fill" IsEnabled="False"/>
+        <!-- navigation host (content swapped by Services.Navigation) -->
+        <ContentControl x:Name="NavigationHost" Focusable="False"/>
+    </Grid>
+</Window>

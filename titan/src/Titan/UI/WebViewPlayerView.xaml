@@ -1,0 +1,54 @@
+<!--
+  WebViewPlayerView — the last-resort VISIBLE provider player (port of
+  ui/WebViewPlayerScreen.kt, spec section 4.7). The control fills its parent
+  (title bar-less); the WebView2 is stretched edge-to-edge by the verbatim
+  section 4.7 chrome inject; the immersive loader overlay stays up until ~900 ms
+  after NavigationCompleted, then fades out. Popups are blocked and cross-origin
+  navigations are cancelled (code-behind).
+-->
+<UserControl x:Class="Titan.UI.WebViewPlayerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+             Focusable="True"
+             Loaded="OnLoaded"
+             Unloaded="OnUnloaded">
+    <Grid Background="Black">
+        <!-- the provider's own player (muted autoplay via the browser arguments) -->
+        <wv2:WebView2 x:Name="Web" DefaultBackgroundColor="Black" />
+
+        <!-- immersive loader overlay -->
+        <Grid x:Name="LoaderOverlay" Background="#060609">
+            <Grid.Triggers>
+                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="ArcRotate"
+                                             Storyboard.TargetProperty="Angle"
+                                             From="0" To="360" Duration="0:0:1.1"
+                                             RepeatBehavior="Forever" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </Grid.Triggers>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid Width="72" Height="72" Margin="0,0,0,18" HorizontalAlignment="Center">
+                    <Ellipse Fill="#0D0E1A" />
+                    <Ellipse x:Name="Arc"
+                             Stroke="#4A5DFF" StrokeThickness="6" StrokeDashArray="26 9"
+                             RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform x:Name="ArcRotate" Angle="0" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                </Grid>
+                <TextBlock Text="Loading the site's own player…"
+                           Foreground="#E9EAF6" FontSize="15"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Titan"
+                           Foreground="#9AA0B5" FontSize="11" Opacity="0.7"
+                           HorizontalAlignment="Center" Margin="0,8,0,0" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

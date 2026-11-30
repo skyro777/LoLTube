@@ -5,10 +5,26 @@ Repo: https://github.com/skyro777/LoLTube · builds ONLY via GitHub Actions (`.g
 
 ## Current version
 
-- **v0.12.0 (versionCode 12)** — pushed this session ("subtitles that arrive + mapple direct control"). Watch release: `LoLTube-release.apk`.
+- **v0.12.0 (versionCode 12)** — pushed last session ("subtitles that arrive + mapple direct control"). Watch release: `LoLTube-release.apk`.
 - Stack: Kotlin 2.0 / Compose / Media3-ExoPlayer 1.4.1, minSdk 28 (Android 9), targetSdk 34.
 - Sources: vidfast.vc, vidcore.io, mapple.fun. Catalog: Stremio Cinemeta (keyless).
 - **Series routing order: Vidfast → Mapple → Vidcore** (vidcore demoted last for series; movies keep the saved providerOrder, default Vidcore-first).
+
+## Titan — the Windows 10/11 port (THIS session — the Android app is done per user)
+
+The user declared the Android app complete and asked for **"Titan"**, a Windows 10+ version (modern near-black blue/violet gradient UI, no TV remote, same buffer engine EXACTLY, better subtitles/source control if possible, built only via the repo workflow, AV must not block it). Delivered:
+
+- **Stack**: C# .NET 8 WPF (`titan/src/Titan/`) + WebView2 1.0.4370.26 (Chromium — hook JS byte-identical) + **mpv.exe** spawned `--wid` HWND-reparented + JSON IPC over named pipe + **StreamProxy loopback HTTP buffer engine** (the exact port). Docs: `docs/titan-architecture.md`.
+- **~11k lines** written via 5 parallel implementation subagents against a written contract (`/home/z/reports/titan-contract.md`); compiled CLEAN locally (Linux + `EnableWindowsTargeting`, .NET 8 SDK at `/home/z/.dotnet` — use this for compile checks without burning CI runs); the CI-publish command was also validated locally (150 MB self-contained multi-file).
+- **Buffer engine ported verbatim** (`Player/StreamProxy.cs` + `PlayerController.cs`): profiles DEEP 45/120s…, disk LRU clamp(35% free, 250–800MB, fallback 400MB) at `%LOCALAPPDATA%/Titan/cache/media_cache`, single adaptive read-ahead worker (NO parallel prefetch), manifest cap rewriting (MAX=top-only lock=the 4K lock), mapple client-stream JSON follow, retry-once→502, warm-start ×0.8, watchdog ladder 25/12/20→12→15→switch, idle-wedge 10s×2, 4 rebuffers/min→session 1080, autoReconnects<3/5min.
+- **Subtitles 3-layer fresh-token doctrine** ported (site-synced body / listing+immediate download / fresh-listing fallback), ASS/SRT/VTT parser, 100ms overlay from mpv time-pos, per-provider sync ±60s.
+- **Mapple 13-source probe** ported inside HOOK_JS (4K-flagged first: s25,mapple,s2,s28,s19,s16,s10 then s27,s4,s12,s6,s7,s8; concurrency 3; offline=−1; native verify 4K-first; series quality hunt).
+- **HookJs.cs extracted programmatically** from WebViewHarvester.kt (byte-identical JS + WebView2 postMessage shim for the 6 `__loltube` bridge methods); wyzie LISTING interception via WebResourceRequested (listing only — token files pass through).
+- **Workflow** `.github/workflows/build-windows.yml`: setup-dotnet 8 → publish self-contained multi-file RTR → bundle pinned official mpv (zhongfly/mpv-winbuild 2026-11-29 `mpv-x86_64-*.7z` — official unmodified, NEVER re-signed) → **code-sign Titan.exe/Titan.dll** (self-signed cert PFX stored as repo secrets TITAN_CODESIGN_PFX_B64/TITAN_CODESIGN_PFX_PASSWORD — created via API this session; cert+password copies at `/home/z/titan-codesign.pfx` + `titan-codesign-pw.txt` in sandbox) → `Titan-win-x64.zip` → artifact + **rolling release `titan-latest`** (separate from Android's `latest` so both coexist) + `titan-v*` tags for versioned.
+- **AV posture**: multi-file (no single-file bundle — classic Wacatac bait), no trim/pack/obfuscation, loopback-only proxy, LOCALAPPDATA-only writes, asInvoker manifest, RFC3161 timestamped signing, official third-party DLLs unmodified, README Defender guidance (Run anyway / Protection History allow / aka.ms/filesubmission).
+- **Icon**: `titan/src/Titan/assets/titan.ico` generated from the repo's Neon Galaxy PNG (7 sizes 16–256).
+
+**Next steps for a future session**: watch the first `build-windows.yml` run on push (it triggers automatically); fix anything from its logs (compile was validated locally so publish should pass — watch the mpv download/signing steps); then user-side smoke test on real Windows (catalog loads? resolve→harvest→mpv plays 4K? subtitles arrive? mapple probe table in logs `[MappleProbe]`, `DIRECT source control: …`). Runtime integration points that could not be tested from Linux: mpv pipe IPC behavior, WebView2 offscreen harvest timing, and the PlayerView↔PlayerController reflection-based property binding — the first Windows run will tell. Integration fix note: PlayerView consumes PlayerController via reflection (PropCache/GetMethod) so property-name drift fails SILENTLY — if a player control shows nothing, grep the PropString("…") names in PlayerView.xaml.cs vs PlayerController's real properties first.
 
 ## User-verified facts (do not regress)
 
