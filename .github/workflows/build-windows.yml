@@ -28,7 +28,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish Titan (self-contained, multi-file — AV-friendly: no single-file bundle, no trimming)
+      - name: "Publish Titan (self-contained, multi-file, AV-friendly: no single-file bundle, no trimming)"
         run: |
           dotnet publish titan/src/Titan/Titan.csproj -c Release -f net8.0-windows -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o out
           if (-not (Test-Path "out\Titan.exe")) { throw "Titan.exe missing after publish" }
