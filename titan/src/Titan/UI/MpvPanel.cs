@@ -47,7 +47,7 @@ public class MpvPanel : HwndHost
     private static extern bool DestroyWindow(IntPtr hWnd);
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr DefWindowProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    private static extern IntPtr DefWindowProcW(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClassW(ref WNDCLASS lpWndClass);
@@ -82,11 +82,14 @@ public class MpvPanel : HwndHost
         try
         {
             EnsureClass();
+            // A local (non-CS_GLOBALCLASS) class is keyed by (hInstance, name) —
+            // CreateWindowEx MUST pass the same instance handle used at
+            // RegisterClass time, or the lookup fails (ERROR_CANNOT_FIND 1407).
             _hwnd = CreateWindowEx(
                 0, ClassName, "",
                 WS_CHILD | WS_VISIBLE,
                 0, 0, (int)ActualWidth > 0 ? (int)ActualWidth : 320, (int)ActualHeight > 0 ? (int)ActualHeight : 240,
-                parentOverride.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                parentOverride.Handle, IntPtr.Zero, UiScale.ExeModuleHandle, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero)
             {
                 AppLog.E("UI", "MpvPanel CreateWindowEx failed (" + ClassName + "): " + Marshal.GetLastWin32Error());
@@ -154,7 +157,7 @@ public class MpvPanel : HwndHost
     }
 
     private static IntPtr DefWndProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam)
-        => DefWindowProc(hWnd, msg, wParam, lParam);
+        => DefWindowProcW(hWnd, msg, wParam, lParam);
 
     protected override void DestroyWindowCore(HandleRef hwndOverride)
     {

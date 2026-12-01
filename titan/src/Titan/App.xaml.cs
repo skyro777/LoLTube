@@ -45,9 +45,11 @@ public partial class App : Application
 
         try
         {
-            // resolution/DPI-adaptive interface scale (recomputed on monitor move)
-            UiScale.Recompute(window);
+            // resolution/DPI-adaptive interface scale (recomputed on monitor move).
+            // Subscribe BEFORE the first recompute so the initial Changed fires
+            // ReapplyAll too (order-proof for any root registered early).
             UiScale.Changed += () => window.Dispatcher.InvokeAsync(UiScale.ReapplyAll);
+            UiScale.Recompute(window);
             AppLog.SessionHeader();
         }
         catch (Exception ex)

@@ -342,13 +342,15 @@ public static class AppLog
         try { _file?.Flush(); } catch { }
         try { _file?.Dispose(); } catch { }
         _file = null;
-        // timestamped rotation name → no rename-chain of old files
-        var rotated = Path.Combine(LogsDir, $"titan-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+        // ms-precision timestamped rotation name (two rotations inside one
+        // second must not collide) — no rename-chain of old files
+        var rotated = Path.Combine(LogsDir, $"titan-{DateTime.Now:yyyyMMdd-HHmmssfff}.log");
         try
         {
             if (File.Exists(_filePath)) File.Move(_filePath!, rotated);
         }
         catch { }
+        _headerWritten = false; // fresh file gets a fresh banner
         PruneOldFiles();
     }
 
