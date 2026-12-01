@@ -17,10 +17,13 @@ public partial class LogsView : UserControl
 {
     private readonly DispatcherTimer _autoRefresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private int _lastLineCount = -1;
+    private string _lastLastLine = "";
 
     public LogsView()
     {
         InitializeComponent();
+        // resolution/DPI adaptive zoom — applies to this whole view
+        UiScale.Apply((Grid)Content);
         Refresh();
         _autoRefresh.Tick += (_, _) => Ui.Run(AutoRefreshTick, "logs auto refresh");
         _autoRefresh.Start();
@@ -38,29 +41,44 @@ public partial class LogsView : UserControl
     private void Refresh()
     {
         var lines = AppLog.Snapshot();
-        if (lines.Count == _lastLineCount) { LogCountText.Text = $"{lines.Count} lines"; return; }
+        var lastLine = lines.Count > 0 ? lines[^1] : "";
+        // re-render when the count changes OR the newest line was updated in
+        // place (the repeat coalescer rewrites its ×N counter live)
+        if (lines.Count == _lastLineCount && lastLine == _lastLastLine)
+        {
+            LogCountText.Text = StatusText(lines.Count);
+            return;
+        }
         _lastLineCount = lines.Count;
+        _lastLastLine = lastLine;
 
         LogList.Children.Clear();
         foreach (var line in lines)
         {
             Brush color = line.Contains(" [E/") ? new SolidColorBrush(Color.FromRgb(0xFF, 0x54, 0x49))
                 : line.Contains(" [W/") ? new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x00))
+                : line.Contains("====") ? new SolidColorBrush(Color.FromRgb(0x5B, 0xD0, 0x8A))
                 : new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5));
             var tb = new TextBlock
             {
                 Text = line,
                 FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                FontSize = 11.5,
+                FontSize = 12,
                 Foreground = color,
                 TextWrapping = TextWrapping.NoWrap,
                 Margin = new Thickness(0, 0, 0, 0),
             };
             LogList.Children.Add(tb);
         }
-        LogCountText.Text = $"{lines.Count} lines";
+        LogCountText.Text = StatusText(lines.Count);
         // keep the newest lines visible on manual refresh
         LogScroll.ScrollToEnd();
+    }
+
+    private static string StatusText(int count)
+    {
+        var tail = AppLog.Dropped > 0 ? $" · {AppLog.Dropped} dropped" : "";
+        return $"{count} lines (repeats coalesced{tail}) · file: {AppLog.LogsDir}\\titan.log";
     }
 
     private void OnRefreshClick(object sender, RoutedEventArgs e) => Ui.Run(Refresh, "logs refresh");
@@ -70,15 +88,32 @@ public partial class LogsView : UserControl
         try
         {
             Clipboard.SetText(AppLog.Dump());
-            AppLog.I("UI", $"copied {AppLog.Snapshot().Count} log lines to clipboard");
+            AppLog.I("UI", $"copied {AppLog.Snapshot().Count} log lines to clipboard (file: {AppLog.LogsDir})");
         }
         catch (Exception ex) { AppLog.E("UI", "clipboard copy failed", ex); }
     }, "logs copy");
+
+    private void OnOpenFolderClick(object sender, RoutedEventArgs e) => Ui.Run(() =>
+    {
+        try
+        {
+            AppLog.FlushNow();
+            if (System.IO.Directory.Exists(AppLog.LogsDir))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"{AppLog.LogsDir}\"",
+                    UseShellExecute = true,
+                });
+        }
+        catch (Exception ex) { AppLog.E("UI", "open logs folder failed", ex); }
+    }, "logs open folder");
 
     private void OnClearClick(object sender, RoutedEventArgs e) => Ui.Run(() =>
     {
         AppLog.Clear();
         _lastLineCount = -1;
+        _lastLastLine = "";
         Refresh();
     }, "logs clear");
 

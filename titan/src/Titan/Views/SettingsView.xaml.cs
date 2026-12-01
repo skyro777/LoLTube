@@ -31,6 +31,8 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        // resolution/DPI adaptive zoom — applies to this whole view
+        UiScale.Apply((Grid)Content);
         Ui.Run(BuildAll, "settings build");
         Loaded += (_, _) => Ui.Async(RefreshStorageUsed, "storage size");
         Loaded += (_, _) => Ui.Run(() => Focus(), "settings focus");
@@ -88,6 +90,7 @@ public partial class SettingsView : UserControl
 
     private void BuildAll()
     {
+        BuildInterfaceCard();
         BuildPlaybackCard();
         BuildEpisodesCard();
         BuildSubtitlesCard();
@@ -95,6 +98,95 @@ public partial class SettingsView : UserControl
         BuildSourcesCard();
         BuildStorageCard();
         BuildDiagnosticsCard();
+    }
+
+    // ── Interface card (resolution/DPI adaptive zoom) ─────────────────────
+    private void BuildInterfaceCard()
+    {
+        var card = Card("Interface");
+        var body = CardBody(card);
+
+        body.Children.Add(Description(
+            "Titan adapts its interface size to this PC's screen (Auto), with a manual zoom " +
+            "for personal comfort. Shortcuts: Ctrl+= bigger · Ctrl+− smaller · Ctrl+0 auto."));
+
+        var isAuto = S.UiScalePct == 0;
+        var autoInfo = new TextBlock
+        {
+            Text = $"Auto currently resolves to ≈{Math.Round(UiScale.Current * 100)}% " +
+                   $"(work area {Math.Round(UiScale.WorkAreaDipHeight(System.Windows.Application.Current?.MainWindow))} px dips)",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+
+        body.Children.Add(OptionRow("Auto — adjust to this PC (recommended)", isAuto, () =>
+        {
+            S.UiScalePct = 0;
+            Save();
+            UiScale.SetAuto(MainWindowOfApp());
+            Rebuild();
+        }));
+
+        var manualPct = isAuto ? (int)Math.Round(UiScale.Current * 100) : S.UiScalePct;
+        body.Children.Add(SubHeader("Manual zoom"));
+        var row = MakeUiScaleSlider(manualPct, isAuto, pct =>
+        {
+            S.UiScalePct = pct;
+            Save();
+            UiScale.SetManual(pct);
+        });
+        body.Children.Add(row);
+        if (isAuto) body.Children.Add(autoInfo);
+        CardsHost.Children.Add(card);
+    }
+
+    private static Window? MainWindowOfApp() =>
+        System.Windows.Application.Current?.MainWindow;
+
+    private StackPanel MakeUiScaleSlider(int initial, bool isAuto, Action<int> onCommit)
+    {
+        var valueText = new TextBlock
+        {
+            Text = (isAuto ? "auto" : initial + "%"),
+            FontSize = 12.5,
+            Width = 48,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var name = new TextBlock
+        {
+            Text = "Interface zoom",
+            FontSize = 12.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = 150,
+        };
+        var slider = new Slider
+        {
+            Minimum = 90,
+            Maximum = 160,
+            Value = Math.Clamp(initial, 90, 160),
+            Width = 240,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsSnapToTickEnabled = true,
+            TickFrequency = 5,
+        };
+        slider.ValueChanged += (_, _) =>
+        {
+            var v = (int)Math.Round(slider.Value / 5.0) * 5;
+            valueText.Text = v + "%";
+        };
+        slider.MouseLeftButtonUp += (_, _) => Ui.Run(() =>
+        {
+            var v = (int)Math.Round(slider.Value / 5.0) * 5;
+            onCommit(Math.Clamp(v, 90, 160));
+        }, "ui zoom commit");
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+        row.Children.Add(name);
+        row.Children.Add(slider);
+        row.Children.Add(valueText);
+        return row;
     }
 
     // ── option row (radio-style) ──────────────────────────────────────────────
@@ -614,9 +706,39 @@ public partial class SettingsView : UserControl
         body.Children.Add(Description(
             "Titan resolves streams by running each site's player in a background WebView and capturing the " +
             "video manifest, then plays it in the native engine (mpv) with tuned 4K buffers and aspect control."));
+
+        body.Children.Add(new TextBlock
+        {
+            Text = $"Log file: {AppLog.FilePath ?? AppLog.LogsDir + "\\titan.log"}",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8),
+        });
+
+        var logRow = new StackPanel { Orientation = Orientation.Horizontal };
         var logsBtn = new Button { Content = "View logs", MinWidth = 140, HorizontalAlignment = HorizontalAlignment.Left };
         logsBtn.Click += (_, _) => Ui.Run(() => Services.Navigation.Navigate(new LogsView(), null), "open logs");
-        body.Children.Add(logsBtn);
+        logRow.Children.Add(logsBtn);
+
+        var folderBtn = new Button { Content = "Open logs folder", MinWidth = 150, Margin = new Thickness(10, 0, 0, 0) };
+        folderBtn.Click += (_, _) => Ui.Run(() =>
+        {
+            try
+            {
+                AppLog.FlushNow();
+                if (System.IO.Directory.Exists(AppLog.LogsDir))
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"\"{AppLog.LogsDir}\"",
+                        UseShellExecute = true,
+                    });
+            }
+            catch (Exception ex) { AppLog.W("Settings", "open logs folder: " + ex.Message); }
+        }, "open logs folder");
+        logRow.Children.Add(folderBtn);
+        body.Children.Add(logRow);
         CardsHost.Children.Add(card);
     }
 

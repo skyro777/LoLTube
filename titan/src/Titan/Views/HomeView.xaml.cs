@@ -49,6 +49,8 @@ public partial class HomeView : UserControl, INavigationAware
     public HomeView()
     {
         InitializeComponent();
+        // resolution/DPI adaptive zoom — applies to this whole view
+        UiScale.Apply((Grid)Content);
 
         // ── continue watching row ────────────────────────────────────────────
         _continueHeader = new SectionHeader("Continue Watching");

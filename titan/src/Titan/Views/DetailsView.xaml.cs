@@ -25,6 +25,8 @@ public partial class DetailsView : UserControl, INavigationAware
     public DetailsView()
     {
         InitializeComponent();
+        // resolution/DPI adaptive zoom — applies to this whole view
+        UiScale.Apply((Grid)Content);
 
         // Ken-Burns slow zoom on the backdrop (render-transform only — 60 fps)
         var zoom = new ScaleTransform(1, 1);

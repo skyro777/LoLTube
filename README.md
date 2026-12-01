@@ -26,6 +26,11 @@ Titan is the desktop companion: **modern dark gradient theme** (pitch-black base
 
 Architecture: `PlayerController` orchestrates `StreamResolver` → offscreen `WebViewHarvester` (embeds + harvests manifests + subtitles + the mapple probe table) → `StreamProxy` (**the buffer engine as a loopback HTTP proxy**: single adaptive read-ahead worker, LRU disk cache 250–800 MB, master-playlist cap rewriting for the 4K lock, mapple client-stream follow) → **mpv** (spawned `mpv.exe`, HWND-reparented, JSON IPC) renders. Full map: [`docs/titan-architecture.md`](docs/titan-architecture.md).
 
+**v1.0.1 — first real-PC round fixed (1080p / Windows 11 field report):**
+- **Black screen on play** — root cause was one wrong P/Invoke line (GetStockObject lives in gdi32.dll, not user32.dll); the video surface now builds, with a fallback window so the player can never dead-loop again.
+- **Interface scales to your PC** — Auto zoom by screen size (115% on a 1080p desktop, 125% on 1440p/4K), plus a manual slider (Settings → Interface) and Ctrl+= / Ctrl+− / Ctrl+0 live zoom.
+- **Logs are tiny and attachable now** — repeated errors collapse to one live counter line, and everything also lands in `%LOCALAPPDATA%\Titan\logs\titan.log` (2 MB rotating) with a session header; "Open logs folder" button is in Settings → Diagnostics and the Logs screen.
+
 **Windows Defender note:** Titan is unsigned-by-a-CA self-signed (no OV certificate yet), so SmartScreen may show "Windows protected your PC" on first run — click *More info → Run anyway*. If Defender quarantines the file (rare), Restore + *Allow on device* from Protection History; you can also submit the hash to Microsoft at aka.ms/filesubmission — every release is a fresh hash, so a clean one may briefly re-warn until reputation builds.
 
 ## What's new in v0.12.0 — subtitles that actually arrive, mapple under direct control

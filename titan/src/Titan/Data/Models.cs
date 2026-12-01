@@ -96,6 +96,9 @@ public class AppSettings
     public int StretchYPct { get; set; } = 100;
     public int StretchXPct { get; set; } = 100;
     public bool AutoCleanOnExit { get; set; } = true;
+    /// <summary>Interface zoom: 0 = Auto (resolution-adaptive tiers), else a
+    /// manual 90–160 percent override in 5% steps (Ctrl+=/Ctrl+-/Ctrl+0 live).</summary>
+    public int UiScalePct { get; set; } = 0;
 }
 
 // ── Streaming pipeline types (harvester → resolver → player) ─────────────────

@@ -10,6 +10,11 @@ namespace Titan;
 /// installs global exception handlers and runs the exit janitor
 /// (cache wipe when AutoCleanOnExit, settings flush) — ported from
 /// LoLTubeApp.kt / MainActivity.kt + StorageJanitor semantics.
+///
+/// v1.0.1: emits the OBS-style session header (context travels with every
+/// attached log), recomputes the interface scale when the window moves
+/// across monitors / DPI changes, and flushes the log file on exit + before
+/// the fatal MessageBox.
 /// </summary>
 public partial class App : Application
 {
@@ -27,7 +32,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.0.0)");
+            AppLog.I("App", "Titan starting (Titan v1.0.1)");
         }
         catch (Exception ex)
         {
@@ -37,6 +42,18 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+
+        try
+        {
+            // resolution/DPI-adaptive interface scale (recomputed on monitor move)
+            UiScale.Recompute(window);
+            UiScale.Changed += () => window.Dispatcher.InvokeAsync(UiScale.ReapplyAll);
+            AppLog.SessionHeader();
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("App", "ui scale init: " + ex.Message);
+        }
     }
 
     private void OnExit(object? sender, ExitEventArgs e)
@@ -64,6 +81,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.E("App", "exit hooks failed", ex);
+        }
+        finally
+        {
+            AppLog.FlushNow(); // App.Exit fires for close AND logoff/shutdown
         }
     }
 
@@ -112,7 +133,11 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         AppLog.E("App", "unhandled UI exception", e.Exception);
-        e.Handled = true; // keep the app alive for recoverable UI faults
+        // keep the app alive for recoverable UI faults — EXCEPT the HwndHost
+        // build path: retrying BuildWindowCore forever is the v1.0.0 black-screen
+        // storm, so the player surfaces its own failed-screen instead of letting
+        // WPF loop. (Root cause fixed in MpvPanel v1.0.1 — this is the backstop.)
+        e.Handled = true;
     }
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
@@ -125,6 +150,7 @@ public partial class App : Application
     {
         var ex = e.ExceptionObject as Exception;
         AppLog.E("App", "fatal domain exception (terminating=" + e.IsTerminating + ")", ex);
+        AppLog.FlushNow(); // the ONLY reliable moment to persist before a crash
         if (e.IsTerminating)
         {
             try

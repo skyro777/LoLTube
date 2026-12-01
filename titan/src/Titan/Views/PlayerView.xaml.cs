@@ -90,6 +90,16 @@ public partial class PlayerView : UserControl, INavigationAware
     {
         InitializeComponent();
         Current = this;
+        // Resolution/DPI adaptive zoom — applied to the WPF chrome ONLY:
+        // the MpvPanel is an HwndHost (child HWND) and is deliberately NOT
+        // transformed (airspace: HWNDs are not transform-scaled; the video
+        // surface sizes itself through its layout slot).
+        UiScale.Apply(TopBar);
+        UiScale.Apply(ControlsPanel);
+        UiScale.Apply(FailedHost);
+        UiScale.Apply(UpNextHost);
+        UiScale.Apply(LoadingHost);
+        UiScale.Apply(FloatingHint);
         BuildSeekBar();
         _uiTick.Tick += (_, _) => Ui.Run(RefreshState, "player tick");
         _subTick.Tick += (_, _) => Ui.Run(RefreshSubtitles, "sub tick");

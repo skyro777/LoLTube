@@ -742,7 +742,11 @@ public static class Flyouts
 {
     public static Popup Open(FrameworkElement anchor, FrameworkElement content, int width = 320)
     {
-        content.Width = width;
+        // Popups are separate top-level windows — the view-root LayoutTransform
+        // does NOT reach them, so they scale their own content explicitly
+        // (UiScale current value; transient, set at open time).
+        content.Width = width; // dips inside the (possibly scaled) content
+        UiScale.SetTransform(content);
         var border = new Border
         {
             CornerRadius = new CornerRadius(12),

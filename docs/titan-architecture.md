@@ -129,4 +129,65 @@ per-release Defender false-positive submission + README guidance.
 
 Space play/pause · ←/→ seek 15 s · ↑/↓ volume · F or double-click fullscreen ·
 Esc back/hide-controls · Enter shows controls · wheel volume · drag scrub ·
-double-click zones: left third −10 s, right third +10 s, middle fullscreen.
+double-click zones: left third −10 s, right third +10 s, middle fullscreen ·
+**Ctrl+= / Ctrl+− / Ctrl+0 interface zoom (bigger / smaller / auto)**.
+
+## Interface scale (v1.0.1 — resolution-adaptive zoom)
+
+WPF renders 1 dip = 1 physical px at 100% scaling, so the design reads small
+on a 1080p/100% desktop (the v1.0.0 field report). `Util/UiScale.cs` resolves a
+global zoom:
+
+- **Auto tiers** (work-area height in dips of the monitor the window is on —
+  Win32 `MonitorFromWindow` + `GetMonitorInfoW` + `GetDpiForWindow`;
+  `SystemParameters.WorkArea` is primary-only + stale under PMv2):
+  `< 850 → 1.00 · < 1350 → 1.15 (1080p class) · ≥ 1350 → 1.25`
+- **Manual override** 90–160% (5% steps): Settings → Interface card slider,
+  or Ctrl+=/Ctrl+−/Ctrl+0 anywhere. Persisted as `UiScalePct` (0 = auto).
+- Applied as `LayoutTransform` on every view root — EXCEPT the MpvPanel
+  (HwndHost: child HWNDs are not transform-scaled; the video surface sizes
+  itself through its layout slot, airspace rules) and the player's
+  InputLayer/WebView fallback. Popup flyouts are separate top-level windows,
+  so `Flyouts.Open` scales its own content explicitly.
+- Recomputed on monitor move (LocationChanged, throttled 300 ms) and DPI
+  change; re-applied to all live roots via weak references.
+
+## Logging (v1.0.1 — storm-proof, attachable)
+
+`Util/AppLog.cs` rebuild after the v1.0.0 log flood (395 identical exception
+PAIRS — two interleaved messages — 3 565 lines / 384 KB in one session):
+
+- **Per-key repeat coalescer** (NLog `whenRepeated` semantics): key =
+  level+tag+message+exception type+top 2 frames; 10 s window per key (the
+  interleaved-pair storm is why single "last line" tracking would never fire);
+  the run's ring line shows a LIVE `×N` counter; a different line/window
+  expiry closes the run with `[repeated ×N within 10 s]` into ring AND file;
+  hard cap 500 per run (then counting restarts). Verified by harness: the
+  exact v1.0.0 790-line storm renders as 2 lines, file 795 → 40.
+- **File persistence**: `%LOCALAPPDATA%\Titan\logs\titan.log`, async writer
+  (bounded queue, drops are counted — never blocks the UI thread), 2 MB
+  rotation keeping the newest 2 timestamped files, sync `FlushNow()` on
+  `Application.Exit` / `ProcessExit` / before the fatal MessageBox, and
+  every-50-repeats heartbeat so an app death mid-storm still shows the count.
+- **OBS-style session header** (version, OS build, screens, CPU/RAM, runtime,
+  UI scale) at the top of the file — an attached log carries its own context.
+- Logs screen shows the coalesced ring + file path + **Open logs folder**
+  button (Settings → Diagnostics has it too).
+
+## v1.0.1 field-fix report (user's 1920x1080 / Windows 11 PC)
+
+1. **Black screen on play — root cause**: `MpvPanel.GetStockObject` was
+   imported from `user32.dll`, but it is a **gdi32.dll** export. The
+   EntryPointNotFoundException made `EnsureClass()` throw inside
+   `BuildWindowCore()` → the returned child handle was zero → WPF's own
+   `InvalidOperationException` → retry storm (395×, the entire log) with the
+   video region empty/black. Fix: import from `gdi32.dll`; class registration
+   tolerates ERROR_CLASS_ALREADY_EXISTS (1410); `hInstance` now comes from
+   `GetModuleHandleW(null)` (Marshal.GetHINSTANCE can return −1 for bundled
+   modules); a native failure falls back to a `STATIC`-class child window so
+   HwndHost NEVER receives a zero handle (WPF throws on those, retrying
+   forever). Throwing from BuildWindowCore on total failure = explicit once.
+2. **UI too small at 1080p** → Interface scale system above (Auto = 115% at
+   the 1080p class).
+3. **Log too vast** → Logging system above; also `MinWidth` 1280→1024 so
+   small panels fit, `Version` 1.0.1.

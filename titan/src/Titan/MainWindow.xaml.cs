@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
+using Titan.Data;
 using Titan.Util;
 
 namespace Titan;
@@ -11,16 +13,83 @@ public partial class MainWindow : Window
     private WindowState _preFullscreenState = WindowState.Maximized;
     private WindowStyle _preFullscreenStyle = WindowStyle.SingleBorderWindow;
 
+    // interface-scale recompute pacing (monitor move / DPI change is bursty)
+    private readonly System.Windows.Threading.DispatcherTimer _scaleTick =
+        new() { Interval = TimeSpan.FromMilliseconds(300) };
+
     public MainWindow()
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        // small panels (768p laptops, unusual folds) must still fit the window
+        MinWidth = 1024;
+        MinHeight = 620;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Services.Navigation.Host = NavigationHost;
         Services.Navigation.Navigate(new Views.HomeView(), null);
+
+        // resolution/DPI adaptation — recompute when the window lands on a
+        // different monitor (LocationChanged) or the DPI changes (HwndSource)
+        _scaleTick.Tick += (_, _) =>
+        {
+            _scaleTick.Stop();
+            UiScale.Recompute(this);
+        };
+        LocationChanged += (_, _) =>
+        {
+            if (!_scaleTick.IsEnabled) _scaleTick.Start();
+        };
+        try
+        {
+            if (PresentationSource.FromVisual(this) is HwndSource src)
+                src.DpiChanged += (_, _) =>
+                {
+                    if (!_scaleTick.IsEnabled) _scaleTick.Start();
+                };
+        }
+        catch (Exception ex) { AppLog.W("UI", "dpi hook failed: " + ex.Message); }
+    }
+
+    /// <summary>Browser-style live zoom (Ctrl+= bigger, Ctrl+- smaller, Ctrl+0 auto).</summary>
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            var pct = SettingsStore.Current.S.UiScalePct;
+            var current = pct != 0 ? pct : (int)Math.Round(UiScale.Current * 100);
+            switch (e.Key)
+            {
+                case Key.OemPlus:
+                case Key.Add:
+                    SetUiScale(Math.Min(160, current + 5));
+                    e.Handled = true;
+                    return;
+                case Key.OemMinus:
+                case Key.Subtract:
+                    SetUiScale(Math.Max(90, current - 5));
+                    e.Handled = true;
+                    return;
+                case Key.D0:
+                    // Ctrl+0 — back to Auto (resolution-adaptive)
+                    SettingsStore.Current.S.UiScalePct = 0;
+                    SettingsStore.Current.Save();
+                    UiScale.SetAuto(this);
+                    AppLog.I("UI", "ui scale reset to auto");
+                    e.Handled = true;
+                    return;
+            }
+        }
+    }
+
+    private void SetUiScale(int pct)
+    {
+        SettingsStore.Current.S.UiScalePct = pct;
+        SettingsStore.Current.Save();
+        UiScale.SetManual(pct);
+        AppLog.I("UI", $"ui scale → {pct}%");
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
