@@ -1,34 +1,55 @@
-[23:11:58.914] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
-[23:11:58.915] [I/Player] controller created (phase Idle)
-[23:11:58.917] [I/UI] player phase → LoadingMeta
-[23:11:58.963] [I/Resolver] === Vidcore: https://vidcore.io/movie/tt22084616
-[23:11:59.117] [I/Harvest] WebView2 environment ready (C:\Users\USER\AppData\Local\Titan\webview2)
-[23:11:59.147] [I/UI] player phase → Resolving
-[23:12:07.708] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/eDdzNGFub3dYbWpPaVhTeWFILWxHdzoxY3NCN0hxd2FYQm13RHdESmNPRnN1S2ZpcEo4UlNDSmNmdTYxbkhhUEMw/master.m3u8?s=s1.1796168528.4.L9NiSg1prz
-[23:12:11.317] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/eDdzNGFub3dYbWpPaVhTeWFILWxHdzoxY3NCN0hxd2FYQm13RHdESmNPRnN1S2ZpcEo4UlNDSmNmdTYxbkhhUEMw/sd/29/index-s1080p-v1-a1.m3u8?s=s1.17961
-[23:12:12.410] [I/Harvest] captured 31 subtitle track(s) from page
-[23:12:12.414] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
-[23:12:12.758] [I/Harvest] captured subtitle body 116566b generic <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFnl21908wnM0Y_AuxW7cfpXzpte13q6-_LZF2GWUjLPdX
-[23:12:12.872] [I/Wyzie] subtitle English downloaded (116566 chars, referer=https://vidcore.io/)
-[23:12:12.873] [I/Subs] immediate download failed for "English" — the in-page fetch and fresh-refetch layers still cover it
-[23:12:14.486] [I/Verify] [Vidcore] OK m3u8-master: https://moon.goldenkite.top/vd/eDdzNGFub3dYbWpPaVhTeWFILWxHdzoxY3NCN0hxd2FYQm13RHdESmNPRnN1S2ZpcEo4UlNDSmNmdTYxbkhhUEMw/master.m3u8?s=s1.179
-[23:12:14.665] [I/Ladder] site ladder top: 1600p…  [repeated ×2 within 10 s]
-[23:12:14.788] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1687 cues, sync=0) <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFnl21908wnM0Y_AuxW7cfpXzpte13q6-_LZF2GWUjLPdX
-[23:12:14.806] [I/Proxy] buffer engine listening on 127.0.0.1:56511 (profile Deep)
-[23:12:14.808] [I/Proxy] buffer profile -> Deep (45-120 s targets)
-[23:12:14.809] [I/Proxy] quality policy -> Max
-[23:12:14.809] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
-[23:12:14.810] [I/UI] player phase → Preparing
-[23:12:27.118] [I/Mpv] mpv spawned (pid 8380) on pipe titanmpv-2907e937192c4aa490c16d150136263c
-[23:12:32.174] [E/Mpv] IPC pipe connect failed within 5 s
-[23:12:32.209] [I/UI] mpv panel attached to controller
-[23:12:32.210] [E/Mpv] mpv init failed
-[23:12:32.210] [E/Player] playback error: mpv init failed
-[23:12:32.211] [I/Recovery] stage 1: re-preparing at position
-[23:13:14.133] [I/Player] controller released (playback stopped, progress saved, settings flushed)
-[23:13:14.133] [I/UI] player torn down
-[23:13:15.576] [I/Home] catalog top.json → 50  ×2
-[23:13:15.582] [I/Home] catalog genre=2026.json → 50  ×2
-[23:13:15.654] [I/Home] catalog imdbRating.json → 49
-[23:13:18.896] [I/Home] catalog imdbRating.json → 50
-[23:13:19.089] [I/Home] refresh complete
+[20:54:05.314] [I/App] Titan starting (Titan v1.1.0)
+[20:54:08.978] [I/Home] catalog genre=2026.json → 50…  [repeated ×4 within 10 s]
+[20:54:09.024] [I/Home] catalog top.json → 50…  [repeated ×5 within 10 s]
+[20:54:09.051] [I/Home] catalog imdbRating.json → 49…  [repeated ×2 within 10 s]
+[20:54:09.140] [I/UiScale] interface scale → 130% (manual)
+==== Titan 1.1.0 session start 2026-12-02 20:54:09 ==== | Microsoft Windows NT 10.0.22621.0 x64 | CLR 8.0.34 | CPU threads 4, RAM 8077 MB | screens 1920x1080* | UI scale 130%
+[20:54:09.829] [I/Home] catalog imdbRating.json → 50…  [repeated ×2 within 10 s]
+[20:54:10.747] [I/Home] grid Movie/- → 50 items, done=False
+[20:54:11.983] [I/Home] refresh complete…  [repeated ×2 within 10 s]
+[20:54:12.992] [I/Home] catalog skip=50.json → 50
+[20:54:13.032] [I/Home] grid Movie/- → 100 items, done=False
+[20:54:45.955] [I/Home] catalog imdbRating.json → 49
+[20:54:46.770] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
+[20:54:47.169] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
+[20:54:47.423] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
+[20:54:47.424] [I/Player] controller created (phase Idle)
+[20:54:47.426] [I/UI] player phase → LoadingMeta
+[20:54:48.198] [I/Resolver] === Vidcore: https://vidcore.io/movie/tt33764258
+[20:54:48.404] [I/Harvest] WebView2 environment ready (C:\Users\USER\AppData\Local\Titan\webview2)
+[20:54:48.432] [I/UI] player phase → Resolving
+[20:54:48.689] [I/Home] catalog imdbRating.json → 50
+[20:54:49.234] [I/Home] refresh complete
+[20:54:58.189] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796246697.4.ES53q_TpKU
+[20:55:01.627] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17962
+[20:55:02.608] [I/Harvest] captured 28 subtitle track(s) from page
+[20:55:02.610] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
+[20:55:02.978] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidcore.io/)
+[20:55:02.979] [I/Subs] IMMEDIATE subtitle downloaded: 117433b "English" (fresh-token, site's own pick)
+[20:55:04.936] [I/Verify] [Vidcore] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
+[20:55:06.238] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
+[20:55:06.240] [I/Ladder] 4K 2160p decodable — full quality enabled
+[20:55:06.420] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[20:55:06.434] [I/Proxy] buffer engine listening on 127.0.0.1:51748 (profile Deep)
+[20:55:06.436] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[20:55:06.437] [I/Proxy] quality policy -> Max
+[20:55:06.437] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
+[20:55:06.438] [I/UI] player phase → Preparing
+[20:55:06.525] [I/Mpv] mpv spawned (pid 6616) on pipe titanmpv-0d1b4bc418674e2aa332f1eb533d10ae
+[20:55:11.595] [E/Mpv] IPC pipe connect failed within 5 s
+[20:55:11.596] [E/Mpv] mpv exited during init (code 1) — broken mpv folder or missing DLL dependency (e.g. vulkan-1.dll)
+[20:55:11.596] [I/UI] mpv panel attached to controller
+[20:55:11.596] [E/Mpv] mpv init failed
+[20:55:11.596] [E/Player] playback error: mpv init failed
+[20:55:11.597] [I/Recovery] stage 1: re-preparing at position
+[20:55:21.438] [E/Mpv] attach never happened within 15 s — failing playback
+[20:55:21.439] [I/Proxy] quality policy -> Max
+[20:55:21.439] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
+[20:55:21.443] [I/UI] player phase → Failed
+[20:56:15.124] [I/Player] controller released (playback stopped, progress saved, settings flushed)
+[20:56:15.124] [I/UI] player torn down
+[20:56:16.259] [I/Home] catalog top.json → 50  ×2
+[20:56:16.459] [I/Home] catalog genre=2026.json → 50  ×2
+[20:56:16.495] [I/Home] catalog imdbRating.json → 49
+[20:56:17.566] [I/Home] catalog imdbRating.json → 50
+[20:56:17.877] [I/Home] refresh complete
