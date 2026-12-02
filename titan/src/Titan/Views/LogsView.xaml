@@ -4,7 +4,8 @@
              xmlns:ui="clr-namespace:Titan.UI"
              Focusable="True"
              PreviewKeyDown="OnRootKeyDown">
-    <Grid Background="#060609">
+    <Grid Background="{StaticResource WindowBgBrush}">
+        <Rectangle Fill="{StaticResource WindowTintBrush}" IsHitTestVisible="False" IsEnabled="False" Stretch="Fill"/>
         <DockPanel>
             <Grid DockPanel.Dock="Top" Margin="12,10,16,2">
                 <Grid.ColumnDefinitions>

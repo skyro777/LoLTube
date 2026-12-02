@@ -61,18 +61,31 @@
                                    Content="&#xE713;"/>
                 </Grid>
 
-                <!-- ── segmented pill tabs ── -->
-                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left"
-                            Margin="16,8,16,4">
+                <!-- ── segmented pill tabs (sliding gradient indicator) ── -->
+                <Grid Grid.Row="1" HorizontalAlignment="Left" Margin="16,8,16,4">
                     <Border CornerRadius="999" Background="#E614162A" BorderBrush="#2A2D42"
                             BorderThickness="1" Padding="4,4,4,4">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="TabHome" Content="Home" Style="{StaticResource TabPillStyle}" Click="OnTabClick"/>
-                            <Button x:Name="TabMovies" Content="Movies" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0"/>
-                            <Button x:Name="TabSeries" Content="Series" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0"/>
-                        </StackPanel>
+                        <Grid>
+                            <!-- the sliding selection pill behind the buttons -->
+                            <Border x:Name="TabIndicator" CornerRadius="999" IsHitTestVisible="False"
+                                    Background="{StaticResource AccentBrush}"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Height="36" Width="96">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="TabIndicatorMove"/>
+                                </Border.RenderTransform>
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#4A5DFF" BlurRadius="14" ShadowDepth="0" Opacity="0.4"/>
+                                </Border.Effect>
+                            </Border>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="TabHome" Content="Home" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Background="Transparent"/>
+                                <Button x:Name="TabMovies" Content="Movies" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0" Background="Transparent"/>
+                                <Button x:Name="TabSeries" Content="Series" Style="{StaticResource TabPillStyle}" Click="OnTabClick" Margin="6,0,0,0" Background="Transparent"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
-                </StackPanel>
+                </Grid>
             </Grid>
 
             <!-- ── content scroller (smooth panning + infinite scroll) ── -->

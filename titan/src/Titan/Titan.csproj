@@ -12,7 +12,7 @@
     <ApplicationIcon>assets\titan.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Product>Titan</Product>
     <Description>Titan — 4K media streaming for Windows</Description>
     <Company>Titan Project</Company>

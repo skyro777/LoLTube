@@ -21,8 +21,9 @@ namespace Titan.Util;
 ///     GetMonitorInfoW + GetDpiForWindow — SystemParameters.WorkArea is
 ///     primary-monitor only and stale under PMv2, dotnet/wpf#10459):
 ///         h <  850 → 1.00   (small laptop panels)
-///         h < 1350 → 1.15   (1080p class desktop — the reported case)
-///         h ≥ 1350 → 1.25   (1440p/4K class desktops)
+///         h < 1350 → 1.25   (1080p class desktop — the reported case: reading
+///                            distance demands a TV-like 25% zoom)
+///         h ≥ 1350 → 1.30   (1440p/4K class desktops)
 ///   · S.UiScalePct 90–160 → manual override (5% steps), persisted.
 ///
 /// Application is per-view root LayoutTransform (NEVER around the MpvPanel
@@ -160,8 +161,8 @@ public static class UiScale
         var tier = h switch
         {
             < 850 => 1.00,
-            < 1350 => 1.15,
-            _ => 1.25,
+            < 1350 => 1.25,
+            _ => 1.30,
         };
         return Snap(tier);
     }

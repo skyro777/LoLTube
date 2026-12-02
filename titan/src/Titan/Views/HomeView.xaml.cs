@@ -232,7 +232,51 @@ public partial class HomeView : UserControl, INavigationAware
             Background = new SolidColorBrush(Color.FromRgb(0x10, 0x12, 0x20)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36)),
             BorderThickness = new Thickness(1),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(1, 1),
         };
+        bd.Effect = new DropShadowEffect { Color = Color.FromRgb(0x4A, 0x5D, 0xFF), BlurRadius = 16, ShadowDepth = 0, Opacity = 0 };
+        // hover: lift + glow + accent border (parity with poster cards)
+        root.MouseEnter += (_, _) => Ui.Run(() =>
+        {
+            if (bd.RenderTransform is ScaleTransform sc)
+            {
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 1.03, TimeSpan.FromMilliseconds(140)));
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 1.03, TimeSpan.FromMilliseconds(140)));
+            }
+            bd.BorderBrush = GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC));
+            if (bd.Effect is DropShadowEffect glow)
+                glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.4, TimeSpan.FromMilliseconds(140)));
+        }, "continue hover in");
+        root.MouseLeave += (_, _) => Ui.Run(() =>
+        {
+            if (bd.RenderTransform is ScaleTransform sc)
+            {
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+            }
+            bd.BorderBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36));
+            if (bd.Effect is DropShadowEffect glow)
+                glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)));
+        }, "continue hover out");
+        // press: squash + spring back — the click is FELT
+        root.PreviewMouseLeftButtonDown += (_, _) => Ui.Run(() =>
+        {
+            if (bd.RenderTransform is ScaleTransform sc)
+            {
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, TimeSpan.FromMilliseconds(70)));
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, TimeSpan.FromMilliseconds(70)));
+            }
+        }, "continue press");
+        root.PreviewMouseLeftButtonUp += (_, _) => Ui.Run(() =>
+        {
+            if (bd.RenderTransform is ScaleTransform sc)
+            {
+                var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.3 };
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+            }
+        }, "continue release");
         var clip = new Grid { Clip = Ui.RoundedClip(w, h, 10) };
         var img = new Image { Stretch = Stretch.UniformToFill };
         clip.Children.Add(img);
@@ -395,6 +439,13 @@ public partial class HomeView : UserControl, INavigationAware
             }
         }, "hero image");
 
+        // text transition: fade + slight slide on each hero change (the old
+        // code swapped the text instantly while the image crossfaded)
+        if (_heroTitle.Text.Length > 0)
+        {
+            Fx.PanelIn(_heroTitle, 260, 10);
+            Fx.PanelIn(_heroMeta, 260, 10);
+        }
         _heroTitle.Text = entry.Name;
         var meta = new List<string>();
         if (entry.ImdbRating > 0) meta.Add("★ " + entry.ImdbRating.ToString("0.0"));
@@ -415,7 +466,18 @@ public partial class HomeView : UserControl, INavigationAware
                 Fill = i == _heroIndex
                     ? GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC))
                     : new SolidColorBrush(Color.FromRgb(0x2E, 0x32, 0x42)),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
             };
+            // dot hover: grow (the active dot also breathes)
+            dot.MouseEnter += (_, _) => ((ScaleTransform)dot.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(1.35, TimeSpan.FromMilliseconds(120)));
+            dot.MouseEnter += (_, _) => ((ScaleTransform)dot.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(1.35, TimeSpan.FromMilliseconds(120)));
+            dot.MouseLeave += (_, _) => ((ScaleTransform)dot.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+            dot.MouseLeave += (_, _) => ((ScaleTransform)dot.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
             dot.MouseLeftButtonUp += (_, _) => Ui.Run(() => { _heroIndex = idx; ShowHero(); _heroTimer.Start(); }, "hero dot");
             _heroDots.Children.Add(dot);
         }
@@ -453,6 +515,8 @@ public partial class HomeView : UserControl, INavigationAware
                 Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1A, 0x1D, 0x2E)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0xE6, 0x2A, 0x2D, 0x42)),
                 BorderThickness = new Thickness(1),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
                 Child = new TextBlock
                 {
                     Text = isAll ? "All genres" : label!,
@@ -461,6 +525,9 @@ public partial class HomeView : UserControl, INavigationAware
                     Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
                 },
             };
+            // hover lift + press squash (Fx semantics — feels clickable)
+            Fx.HoverScale(bd, 1.05, 110);
+            Fx.Press(bd, 0.94, 60, 220);
             var captured = label;
             bd.MouseLeftButtonUp += (_, _) => Ui.Run(() => _vm.SetGenre(captured), "genre select");
             _genreChipBorders.Add(bd);
@@ -481,12 +548,13 @@ public partial class HomeView : UserControl, INavigationAware
             var label = i == 0 ? null : CinemetaRows.Genres[i - 1];
             var selected = _vm.Genre == label;
             var bd = _genreChipBorders[i];
-            bd.Background = selected
-                ? new SolidColorBrush(Color.FromArgb(0xCC, 0x3A, 0x3F, 0x6A))
-                : new SolidColorBrush(Color.FromArgb(0xE6, 0x1A, 0x1D, 0x2E));
-            bd.BorderBrush = selected
-                ? GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC))
-                : new SolidColorBrush(Color.FromArgb(0xE6, 0x2A, 0x2D, 0x42));
+            // animated selection swap (color crossfade instead of an instant brush jump)
+            Fx.ColorTo(bd.Background, selected
+                ? Color.FromArgb(0xCC, 0x3A, 0x3F, 0x6A)
+                : Color.FromArgb(0xE6, 0x1A, 0x1D, 0x2E), 160);
+            Fx.ColorTo(bd.BorderBrush, selected
+                ? Color.FromRgb(0x4A, 0x5D, 0xFF)
+                : Color.FromArgb(0xE6, 0x2A, 0x2D, 0x42), 160);
             if (bd.Child is TextBlock tb)
                 tb.Foreground = selected ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5));
         }
@@ -504,6 +572,7 @@ public partial class HomeView : UserControl, INavigationAware
             GridPanel.Children.Clear();
             _gridCards = 0;
         }
+        var from = _gridCards;
         for (var i = _gridCards; i < items.Count; i++)
         {
             var entry = items[i];
@@ -519,6 +588,8 @@ public partial class HomeView : UserControl, INavigationAware
             GridPanel.Children.Add(card);
         }
         _gridCards = items.Count;
+        // staggered entrance for the newly added batch (fade + rise, 25 ms apart)
+        if (items.Count > from) Fx.Stagger(GridPanel.Children, from: from);
         GridMoreHint.Visibility = _vm.GridLoading ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -589,15 +660,12 @@ public partial class HomeView : UserControl, INavigationAware
     {
         _gridCards = 0; // tab switch resets the grid
         GridPanel.Children.Clear();
-        var buttons = new[] { (TabHome, 0), (TabMovies, 1), (TabSeries, 2) };
-        foreach (var (btn, idx) in buttons)
-        {
-            var selected = _vm.Tab == idx;
-            btn.Foreground = selected ? Brushes.White : (Brush)FindResource("TextSecondaryBrush");
-            btn.Background = selected
-                ? GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC))
-                : Brushes.Transparent;
-        }
+        var selectedTab = _vm.Tab;
+        // text color only — the sliding pill carries the selection visuals
+        TabHome.Foreground = selectedTab == 0 ? Brushes.White : (Brush)FindResource("TextSecondaryBrush");
+        TabMovies.Foreground = selectedTab == 1 ? Brushes.White : (Brush)FindResource("TextSecondaryBrush");
+        TabSeries.Foreground = selectedTab == 2 ? Brushes.White : (Brush)FindResource("TextSecondaryBrush");
+        MoveTabIndicator(animate: _tabIndicatorArmed);
 
         var home = _vm.Tab == 0;
         var movies = _vm.Tab == 1;
@@ -611,6 +679,47 @@ public partial class HomeView : UserControl, INavigationAware
         RowsHost.Visibility = AnyRowVisible() ? Visibility.Visible : Visibility.Collapsed;
 
         if (_vm.GridItems.Count == 0) _vm.LoadMoreGrid();
+    }
+
+    private bool _tabIndicatorArmed;
+
+    /// <summary>Slide the selection pill under the active tab (snap on first
+    /// layout, animate on selection changes — position via TranslatePoint so
+    /// it survives any margins/padding).</summary>
+    private void MoveTabIndicator(bool animate)
+    {
+        try
+        {
+            var tab = _vm.Tab switch { 1 => (FrameworkElement)TabMovies, 2 => (FrameworkElement)TabSeries, _ => TabHome };
+            if (tab.ActualWidth <= 0)
+            {
+                // not measured yet — snap once layout settles
+                void OnLoadedOnce(object? s, EventArgs e)
+                {
+                    tab.Loaded -= OnLoadedOnce;
+                    Dispatcher.BeginInvoke(() => MoveTabIndicator(false));
+                }
+                tab.Loaded += OnLoadedOnce;
+                return;
+            }
+            var host = (FrameworkElement)TabIndicator.Parent!;
+            var x = tab.TranslatePoint(new Point(0, 0), host).X;
+            TabIndicator.Width = tab.ActualWidth;
+            var move = (TranslateTransform)TabIndicator.RenderTransform;
+            if (!animate)
+            {
+                move.BeginAnimation(TranslateTransform.XProperty, null);
+                move.X = x;
+            }
+            else
+            {
+                move.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(move.X, x, TimeSpan.FromMilliseconds(190))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            _tabIndicatorArmed = true;
+        }
+        catch (Exception ex) { AppLog.W("UI", "tab indicator: " + ex.Message); }
     }
 
     private static Visibility Vis(int count) => count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -682,6 +791,8 @@ public partial class HomeView : UserControl, INavigationAware
             card.Click += (_, _) => Ui.Run(() => _vm.OpenDetails(entry), "open details");
             SearchPanel.Children.Add(card);
         }
+        // results cascade in
+        if (results.Count > 0) Fx.Stagger(SearchPanel.Children, 0, 30, 200);
     }
 
     // ── top bar buttons ─────────────────────────────────────────────────────

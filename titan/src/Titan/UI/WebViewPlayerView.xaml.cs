@@ -74,6 +74,10 @@ public partial class WebViewPlayerView : UserControl
     public WebViewPlayerView()
     {
         InitializeComponent();
+        // The loader overlay follows the app-wide interface zoom (Popup-free,
+        // plain child of the view — unlike flyouts it inherits the root scale
+        // only if registered; register it here for parity with other views).
+        UiScale.Apply((Grid)Content);
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -108,9 +112,7 @@ public partial class WebViewPlayerView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        // The WPF WebView2 control of this SDK exposes no public Close/Dispose entry —
-        // navigating to about:blank halts the site's autoplay (audio stops with the
-        // page); the heavyweight teardown follows with the host window's HWND.
+        // Halt the site's autoplay first (audio stops with the page).
         try
         {
             var core = Web.CoreWebView2;
@@ -118,6 +120,25 @@ public partial class WebViewPlayerView : UserControl
             try { core?.Navigate("about:blank"); } catch (Exception) { }
         }
         catch (Exception) { /* teardown */ }
+        CloseControl();
+    }
+
+    /// <summary>
+    /// Close the underlying WebView2 control (its browser process would
+    /// otherwise outlive the view — one leaked browser per fallback entry).
+    /// The SDK exposes Close() on the WPF control from 1.0.x — guarded in case
+    /// of an older runtime.
+    /// </summary>
+    public void CloseControl()
+    {
+        try
+        {
+            Web.Close();
+        }
+        catch (Exception ex)
+        {
+            AppLog.W(Tag, "webview close: " + ex.Message);
+        }
     }
 
     private async Task NavigateAsync(string url)
@@ -170,6 +191,8 @@ public partial class WebViewPlayerView : UserControl
         core.WebMessageReceived += OnWebMessageReceived;
         // HTML5 fullscreen (the sites' own fullscreen button)
         core.ContainsFullScreenElementChanged += OnContainsFullScreenElementChanged;
+        // renderer/browser crash visibility (recovery = fresh navigation on user retry)
+        core.ProcessFailed += OnProcessFailed;
 
         // document-start injection: the Android hook + the WebView2 shim (the Android
         // visible player injects only the chrome — the hook is the Titan upgrade path)
@@ -226,6 +249,17 @@ public partial class WebViewPlayerView : UserControl
         {
             FullscreenChanged?.Invoke(core.ContainsFullScreenElement);
         }
+    }
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        // A renderer crash shows as a permanent black page after the loader —
+        // log it loudly; a fresh navigation (user retry) recreates the renderer.
+        try
+        {
+            AppLog.E(Tag, $"WebView2 process failed ({e.ProcessFailedKind}) — renderer will be recreated on retry");
+        }
+        catch { }
     }
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

@@ -63,6 +63,7 @@ public partial class PlayerView : UserControl, INavigationAware
     // state mirrors
     private string _lastPhase = "";
     private string _lastProvider = "";
+    private string _lastStatus = "";
     private int _lastLadder = -1;
     private bool _controlsVisible;
     private bool _attached;
@@ -75,6 +76,9 @@ public partial class PlayerView : UserControl, INavigationAware
     private bool _muted;
     private bool _updatingVolume;
 
+    // toast (mid-playback status messages — Android floating-status parity)
+    private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
+
     // stats panel fields (refreshed on tick)
     private TextBlock? _statProvider;
     private TextBlock? _statQuality;
@@ -82,6 +86,9 @@ public partial class PlayerView : UserControl, INavigationAware
     private TextBlock? _statRebuffers;
     private TextBlock? _statBuffer;
     private TextBlock? _statStream;
+    private TextBlock? _statBitrate;
+    private TextBlock? _statDrops;
+    private TextBlock? _statVideo;
 
     // reflection cache for the controller surface
     private static readonly ConcurrentDictionary<string, PropertyInfo?> PropCache = new();
@@ -100,11 +107,22 @@ public partial class PlayerView : UserControl, INavigationAware
         UiScale.Apply(UpNextHost);
         UiScale.Apply(LoadingHost);
         UiScale.Apply(FloatingHint);
+        UiScale.Apply(StatusToastHost);
         BuildSeekBar();
         _uiTick.Tick += (_, _) => Ui.Run(RefreshState, "player tick");
         _subTick.Tick += (_, _) => Ui.Run(RefreshSubtitles, "sub tick");
         _cueTick.Tick += (_, _) => Ui.Run(RefreshCues, "cue tick");
-        _hideTimer.Tick += (_, _) => Ui.Run(() => { if (IsPlayingSafe) HideControls(); }, "controls hide");
+        _hideTimer.Tick += (_, _) => Ui.Run(() =>
+        {
+            // auto-hide pauses while a flyout menu is open (Android openMenu guard)
+            if (_activeFlyout is { IsOpen: true }) { ResetHideTimer(); return; }
+            if (IsPlayingSafe) HideControls();
+        }, "controls hide");
+        _toastTimer.Tick += (_, _) => Ui.Run(() =>
+        {
+            _toastTimer.Stop();
+            Ui.BeginFade(StatusToastHost, StatusToastHost.Opacity, 0, 350);
+        }, "toast expire");
         _upNextTick.Tick += (_, _) => Ui.Run(UpNextSecond, "up next tick");
         VideoPanel.Loaded += (_, _) => Ui.Run(TryAttachPanel, "mpv attach");
         Loaded += (_, _) => Ui.Run(() => Focus(), "player focus");
@@ -279,6 +297,16 @@ public partial class PlayerView : UserControl, INavigationAware
                 };
             }
 
+            // status toast while READY: mid-playback messages ("capped to 1080p",
+            // "link expired — reconnecting", "switching to X…") used to be
+            // invisible — this is the Android floating-status parity.
+            var currentStatus = PropString("StatusText");
+            if (phase == "Ready" && currentStatus.Length > 0 && currentStatus != _lastStatus)
+            {
+                ShowToast(currentStatus);
+            }
+            _lastStatus = currentStatus;
+
             // badges
             var provider = PropString("CurrentProvider");
             var mapple = PropString("MappleSource");
@@ -305,6 +333,14 @@ public partial class PlayerView : UserControl, INavigationAware
             // play/pause glyph
             var playing = IsPlayingSafe;
             PlayPauseGlyph.Text = playing ? "\uE769" : "\uE768";
+
+            // active-state button labels (Android parity: the buttons SAY what's on)
+            var subLabel = PropString("ActiveSubLabel");
+            SubsButton.Content = subLabel.Length > 0 && subLabel.Length <= 14 ? subLabel : "Subs";
+            var syncMs = Try(() => _ctrl!.SyncOffsetMs, out var so) ? so : 0;
+            SyncButton.Content = syncMs == 0 ? "Sync" : $"Sync {(syncMs > 0 ? "+" : "−")}{Math.Abs(syncMs) / 1000.0:0.0}s";
+            var audioLabel = PropString("ActiveAudioLabel");
+            AudioButton.Content = audioLabel.Length > 0 && audioLabel.Length <= 14 ? audioLabel : "Audio";
 
             // seek bar + times
             UpdateSeekBar();
@@ -374,6 +410,8 @@ public partial class PlayerView : UserControl, INavigationAware
         _seekThumb.VerticalAlignment = VerticalAlignment.Center;
         _seekThumb.HorizontalAlignment = HorizontalAlignment.Left;
         _seekThumb.IsHitTestVisible = false;
+        _seekThumb.RenderTransformOrigin = new Point(0.5, 0.5);
+        _seekThumb.RenderTransform = new ScaleTransform(1, 1);
 
         foreach (var rect in new[] { _seekTrackRect, _seekBuffered, _seekPlayed })
         {
@@ -390,8 +428,8 @@ public partial class PlayerView : UserControl, INavigationAware
         _seekTrack.MouseLeftButtonDown += OnSeekMouseDown;
         _seekTrack.MouseMove += OnSeekMouseMove;
         _seekTrack.MouseLeftButtonUp += OnSeekMouseUp;
-        _seekTrack.MouseEnter += (_, _) => _seekThumb.Opacity = 1;
-        _seekTrack.MouseLeave += (_, _) => { if (!_scrubbing) _seekThumb.Opacity = 0; };
+        _seekTrack.MouseEnter += (_, _) => ShowThumb(true);
+        _seekTrack.MouseLeave += (_, _) => { if (!_scrubbing) ShowThumb(false); };
 
         _timeNow.FontSize = 11.5;
         _timeNow.Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5));
@@ -438,12 +476,27 @@ public partial class PlayerView : UserControl, INavigationAware
         _seekBuffered.Width = Math.Max(0, _trackWidth * bufFrac);
     }
 
+    /// <summary>Thumb hover/scrub affordance: fade + grow (was an opacity snap).</summary>
+    private void ShowThumb(bool on)
+    {
+        Ui.BeginFade(_seekThumb, _seekThumb.Opacity, on ? 1 : 0, 120);
+        var sc = _seekThumb.RenderTransform as ScaleTransform;
+        if (sc is not null)
+        {
+            var to = on ? 1.25 : 1.0;
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(sc.ScaleX, to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(sc.ScaleY, to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+    }
+
     private void OnSeekMouseDown(object sender, MouseButtonEventArgs e)
     {
         var dur = Try(() => _ctrl!.DurationSec, out var d) ? d : 0;
         if (dur <= 0) return;
         _scrubbing = true;
-        _seekThumb.Opacity = 1;
+        ShowThumb(true);
         _seekTrack.CaptureMouse();
         ScrubTo(e.GetPosition(_seekTrack).X);
         e.Handled = true;
@@ -460,7 +513,7 @@ public partial class PlayerView : UserControl, INavigationAware
     {
         if (!_scrubbing) return;
         _scrubbing = false;
-        _seekThumb.Opacity = 0;
+        ShowThumb(false);
         _seekTrack.ReleaseMouseCapture();
         CommitSeek();
         e.Handled = true;
@@ -579,6 +632,12 @@ public partial class PlayerView : UserControl, INavigationAware
             b.Click += (_, _) => Ui.Run(() => RetryFrom(provider), "retry provider");
             FailedProviderRetryList.Children.Add(b);
         }
+        // entrance: rise + fade (was an instant pop)
+        if (FailedHost.Visibility != Visibility.Visible)
+        {
+            FailedHost.Visibility = Visibility.Visible;
+            if (FailedHost.Children.OfType<FrameworkElement>().FirstOrDefault() is { } card) Fx.PanelIn(card, 240, 18);
+        }
         ShowControls();
     }
 
@@ -603,8 +662,10 @@ public partial class PlayerView : UserControl, INavigationAware
         if (string.IsNullOrWhiteSpace(url)) url = BuildEmbedUrl();
         try
         {
-            var web = new Titan.UI.WebViewPlayerView { EmbedUrl = url };
-            WebHost.Children.Add(web);
+            // ONE control for the whole lifetime of the view (a fresh
+            // WebViewPlayerView per entry leaked a browser process each time).
+            _webView = new Titan.UI.WebViewPlayerView { EmbedUrl = url };
+            WebHost.Children.Add(_webView);
             AppLog.I("UI", "WebView fallback active");
         }
         catch (Exception ex)
@@ -655,6 +716,8 @@ public partial class PlayerView : UserControl, INavigationAware
                 UpNextLabel.Text = $"Up next · S{next.Season} E{next.Number}";
                 UpNextName.Text = next.Name.Length > 0 ? next.Name : $"Episode {next.Number}";
                 UpNextHost.Visibility = Visibility.Visible;
+                // entrance: slide up + fade (was an instant pop)
+                if (UpNextHost.Children.OfType<FrameworkElement>().FirstOrDefault() is { } panel) Fx.PanelIn(panel, 240, 20);
                 _upNextTick.Start();
             }
         }
@@ -736,12 +799,23 @@ public partial class PlayerView : UserControl, INavigationAware
         {
             _statProvider.Text = "Provider: " + (PropString("CurrentProvider").Length > 0 ? PropString("CurrentProvider") : "—")
                                  + (PropString("MappleSource").Length > 0 ? " · " + PropString("MappleSource") : "");
-            _statStream.Text = "Stream: " + (PropString("QualityLabel").Length > 0 ? PropString("QualityLabel") : "—");
+            var kind = Try(() => _ctrl!.StreamKind, out var k) ? k : "";
+            _statStream.Text = "Stream: " + (PropString("QualityLabel").Length > 0 ? PropString("QualityLabel") : "—")
+                              + (kind.Length > 0 ? " · " + kind : "");
+            var vw = Try(() => _ctrl!.VideoWidth, out var w) ? w : 0;
+            var vh = Try(() => _ctrl!.VideoHeight, out var h) ? h : 0;
+            _statVideo.Text = vw > 0 ? $"Video: {vw}×{vh}" : "Video: —";
             _statQuality.Text = "Ladder top: " + (Try(() => _ctrl!.LadderTop, out var top) && top > 0 ? $"{top}p" : "—");
+            var vbr = Try(() => _ctrl!.VideoBitrateBps, out var vb) ? vb : 0;
+            _statBitrate.Text = vbr > 0
+                ? $"Video bitrate: {(vbr >= 1_000_000 ? vbr / 1_000_000.0 + " Mbps" : vbr / 1000 + " kbps")}"
+                : "Video bitrate: —";
             var bps = Try(() => _ctrl!.BandwidthBps, out var bw) ? bw : 0;
             _statBandwidth.Text = bps > 0
                 ? $"Bandwidth: {(bps >= 1_000_000 ? bps / 1_000_000.0 + " Mbps" : bps / 1000 + " kbps")}"
                 : "Bandwidth: —";
+            var drops = Try(() => _ctrl!.DroppedFrames, out var dr) ? dr : 0;
+            _statDrops.Text = $"Dropped frames: {(drops > 0 ? drops.ToString() + " (decoder/VO)" : "0")}";
             var reb = Try(() => _ctrl!.RebuffersLast60s, out var r) ? r : 0;
             _statRebuffers.Text = $"Rebuffers (60 s): {reb}";
             var ahead = Try(() => _ctrl!.BufferAheadSec, out var a) ? a : 0;
@@ -820,16 +894,74 @@ public partial class PlayerView : UserControl, INavigationAware
                 var idx = i;
                 panel.Children.Add(FlyoutRow((idx == selected ? "✓ " : "") + labels[i], () =>
                 {
-                    try { _ctrl!.SetSubtitleTrack(idx); }
+                    try { _ctrl!.DisableEmbeddedSub(); _ctrl!.SetSubtitleTrack(idx); }
                     catch (Exception ex) { AppLog.E("UI", "set subtitle failed", ex); }
                 }, selected: idx == selected));
             }
         }
+
+        // "From this stream" — tracks embedded in the HLS manifest (mpv renders
+        // them natively via sid; the app-side overlay steps aside).
+        var embedded = _ctrl?.EmbeddedSubTracks ?? new List<MpvTrack>();
+        if (embedded.Count > 0)
+        {
+            panel.Children.Add(FlyoutHeader("From this stream"));
+            var active = Try(() => _ctrl!.EmbeddedSubActive, out var emb) && emb;
+            foreach (var t in embedded)
+            {
+                var trackId = t.Id;
+                var label = (t.Selected && active ? "✓ " : "") + t.DisplayLabel();
+                panel.Children.Add(FlyoutRow(label, () =>
+                {
+                    try { _ctrl!.SelectEmbeddedSub(trackId); }
+                    catch (Exception ex) { AppLog.E("UI", "embedded sub failed", ex); }
+                }, selected: t.Selected && active));
+            }
+        }
+
         panel.Children.Add(FlyoutRow("Off", () =>
         {
             try { _ctrl!.SubtitlesOff(); }
             catch (Exception ex) { AppLog.E("UI", "subtitles off failed", ex); }
         }));
+        OpenFlyout((Button)sender, panel);
+    }
+
+    // ── Audio menu (multi-language streams — Android parity) ───────────────────
+    private void OnAudioMenu(object sender, RoutedEventArgs e)
+    {
+        ShowControls();
+        var panel = new StackPanel { Width = 280 };
+        panel.Children.Add(FlyoutHeader("Audio track"));
+        var tracks = _ctrl?.AudioTracks ?? new List<MpvTrack>();
+        if (tracks.Count == 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "This stream has a single audio track.",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+        }
+        else
+        {
+            panel.Children.Add(FlyoutRow("Auto — default language", () =>
+            {
+                try { _ctrl!.SetAudioAuto(); }
+                catch (Exception ex) { AppLog.E("UI", "audio auto failed", ex); }
+            }));
+            foreach (var t in tracks)
+            {
+                var id = t.Id;
+                panel.Children.Add(FlyoutRow((t.Selected ? "✓ " : "") + t.DisplayLabel(), () =>
+                {
+                    try { _ctrl!.SetAudioTrack(id); }
+                    catch (Exception ex) { AppLog.E("UI", "audio track failed", ex); }
+                }, selected: t.Selected));
+            }
+        }
         OpenFlyout((Button)sender, panel);
     }
 
@@ -840,13 +972,20 @@ public partial class PlayerView : UserControl, INavigationAware
         var panel = new StackPanel { Width = 320 };
         var offset = Try(() => _ctrl!.SyncOffsetMs, out var s) ? s : 0;
         panel.Children.Add(FlyoutHeader($"Subtitle sync · current {(offset >= 0 ? "+" : "")}{offset / 1000.0:0.0}s"));
-        var fineRow = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (label, ms) in new[] { ("−1s", -1000), ("−0.1s", -100), ("+0.1s", 100), ("+1s", 1000) })
+        // Android fine-step parity: −5/−2/−1/−0.5/−0.25/−0.1 … +0.1/+0.25/+0.5/+1/+2/+5
+        var fineRow = new WrapPanel();
+        foreach (var (label, ms) in new[]
+                 {
+                     ("−5s", -5000), ("−2s", -2000), ("−1s", -1000), ("−0.5s", -500), ("−0.25s", -250), ("−0.1s", -100),
+                     ("+0.1s", 100), ("+0.25s", 250), ("+0.5s", 500), ("+1s", 1000), ("+2s", 2000), ("+5s", 5000),
+                 })
         {
             var delta = ms;
-            fineRow.Children.Add(FlyoutRow(label, () => Nudge(delta)));
+            var b = FlyoutRow(label, () => Nudge(delta));
+            b.MinWidth = 62;
+            b.Margin = new Thickness(0, 1, 6, 1);
+            fineRow.Children.Add(b);
         }
-        foreach (var child in fineRow.Children) ((Button)child).Margin = new Thickness(0, 0, 6, 0);
         panel.Children.Add(fineRow);
         panel.Children.Add(FlyoutRow("Reset sync (0)", () =>
         {
@@ -1108,18 +1247,24 @@ public partial class PlayerView : UserControl, INavigationAware
         panel.Children.Add(FlyoutHeader("Stats"));
         _statProvider = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         _statStream = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
+        _statVideo = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         _statQuality = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
+        _statBitrate = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         _statBandwidth = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
+        _statDrops = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         _statRebuffers = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         _statBuffer = new TextBlock { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromRgb(0xE9, 0xEA, 0xF6)), Margin = new Thickness(0, 2, 0, 2) };
         panel.Children.Add(_statProvider);
         panel.Children.Add(_statStream);
+        panel.Children.Add(_statVideo);
         panel.Children.Add(_statQuality);
+        panel.Children.Add(_statBitrate);
         panel.Children.Add(_statBandwidth);
+        panel.Children.Add(_statDrops);
         panel.Children.Add(_statRebuffers);
         panel.Children.Add(_statBuffer);
         UpdateStatsFlyout();
-        OpenFlyout((Button)sender, panel);
+        OpenFlyout((Button)sender, panel, 340);
     }
 
     // ── transport buttons ────────────────────────────────────────────────────
@@ -1304,6 +1449,15 @@ public partial class PlayerView : UserControl, INavigationAware
         t.Start();
     }
 
+    // ── status toast (mid-playback status messages) ──────────────────────────
+    private void ShowToast(string message)
+    {
+        StatusToast.Text = message;
+        Ui.BeginFade(StatusToastHost, StatusToastHost.Opacity, 1, 180);
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
     // ── navigation / teardown ────────────────────────────────────────────────
     private void OnBackClick(object sender, RoutedEventArgs e) => Ui.Async(async () =>
     {
@@ -1338,10 +1492,34 @@ public partial class PlayerView : UserControl, INavigationAware
         Ui.Async(TeardownAsync, "player unloaded");
     }
 
-    private async Task TeardownAsync()
+    /// <summary>
+    /// Synchronous best-effort teardown for App.Exit (the async path can lose
+    /// the race with the dispatcher shutting down). Idempotent; safe when the
+    /// async teardown already ran or runs later (the _torn guard arbitrates).
+    /// </summary>
+    internal static void TeardownNow()
     {
-        if (_torn) return;
-        _torn = true;
+        try
+        {
+            var view = Current;
+            if (view is null) return;
+            view.StopTimers();
+            var ctrl = view._ctrl;
+            if (ctrl is not null && !view._syncTorn)
+            {
+                view._syncTorn = true;
+                try { ctrl.Dispose(); }
+                catch (Exception ex) { AppLog.E("UI", "sync controller dispose failed", ex); }
+            }
+        }
+        catch { /* exit path — never throw */ }
+    }
+
+    private bool _syncTorn;
+    private Titan.UI.WebViewPlayerView? _webView;
+
+    private void StopTimers()
+    {
         try
         {
             _uiTick.Stop();
@@ -1349,10 +1527,31 @@ public partial class PlayerView : UserControl, INavigationAware
             _cueTick.Stop();
             _hideTimer.Stop();
             _upNextTick.Stop();
+            _toastTimer.Stop();
         }
-        catch (Exception ex) { AppLog.W("UI", "timer stop failed: " + ex.Message); }
+        catch { }
+    }
+
+    private async Task TeardownAsync()
+    {
+        if (_torn) return;
+        _torn = true;
+        StopTimers();
 
         if (Current == this) Current = null;
+
+        // close the WebView2 fallback control (its browser process outlives the
+        // view otherwise) and drop it from the host
+        try
+        {
+            if (_webView is not null)
+            {
+                _webView.CloseControl();
+                WebHost.Children.Remove(_webView);
+                _webView = null;
+            }
+        }
+        catch (Exception ex) { AppLog.W("UI", "webview fallback close failed: " + ex.Message); }
 
         var ctrl = _ctrl;
         if (ctrl is not null)

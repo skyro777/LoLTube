@@ -32,7 +32,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.0.1)");
+            AppLog.I("App", "Titan starting (Titan v1.1.0)");
         }
         catch (Exception ex)
         {
@@ -62,6 +62,13 @@ public partial class App : Application
     {
         try
         {
+            // Synchronous player teardown BEFORE anything else: App.Exit can fire
+            // with the dispatcher winding down, and the async teardown path can
+            // lose the race — which would orphan mpv.exe (playing audio) and
+            // skip the final progress save. PlayerView.TeardownNow() is the
+            // sync best-effort twin of its async teardown.
+            Views.PlayerView.TeardownNow();
+
             // Never run the janitor while a player exists (contract: AV safety).
             if (Views.PlayerView.Current is null)
             {
@@ -150,19 +157,25 @@ public partial class App : Application
 
     private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
-        var ex = e.ExceptionObject as Exception;
-        AppLog.E("App", "fatal domain exception (terminating=" + e.IsTerminating + ")", ex);
-        AppLog.FlushNow(); // the ONLY reliable moment to persist before a crash
-        if (e.IsTerminating)
+        try
         {
-            try
+            var ex = e.ExceptionObject as Exception;
+            AppLog.E("App", "fatal domain exception (terminating=" + e.IsTerminating + ")", ex);
+            AppLog.FlushNow(); // the ONLY reliable moment to persist before a crash
+            // mpv.exe is tied to our lifetime via the kill-on-close job object —
+            // nothing to clean here.
+            if (e.IsTerminating)
             {
-                MessageBox.Show(
-                    "Titan hit a fatal error and must close.\n\n" + (ex?.Message ?? "unknown error") +
-                    "\n\nDetails are in the in-app Logs screen.",
-                    "Titan", MessageBoxButton.OK, MessageBoxImage.Error);
+                try
+                {
+                    MessageBox.Show(
+                        "Titan hit a fatal error and must close.\n\n" + (ex?.Message ?? "unknown error") +
+                        "\n\nDetails are in the in-app Logs screen.",
+                        "Titan", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                catch { /* message box itself failing — nothing left to do */ }
             }
-            catch { /* message box itself failing — nothing left to do */ }
         }
+        catch { /* never throw out of the fatal handler */ }
     }
 }

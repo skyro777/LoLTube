@@ -98,6 +98,7 @@
                     <Separator Width="14" Background="Transparent"/>
                     <Button x:Name="SubsButton" Content="Subs" Click="OnSubsMenu" FontSize="12.5" MinWidth="64"/>
                     <Button x:Name="SyncButton" Content="Sync" Click="OnSyncMenu" FontSize="12.5" MinWidth="64" Margin="6,0,0,0"/>
+                    <Button x:Name="AudioButton" Content="Audio" Click="OnAudioMenu" FontSize="12.5" MinWidth="64" Margin="6,0,0,0"/>
                     <Button x:Name="EpisodesButton" Content="Episodes" Click="OnEpisodesMenu" FontSize="12.5" MinWidth="76" Margin="6,0,0,0"/>
                     <Button x:Name="AspectRatioButton" Content="Aspect" Click="OnAspectMenu" FontSize="12.5" MinWidth="72" Margin="6,0,0,0"/>
                     <Button x:Name="QualityButton" Content="Quality" Click="OnQualityMenu" FontSize="12.5" MinWidth="76" Margin="6,0,0,0"/>
@@ -156,5 +157,22 @@
                 <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="0" Opacity="0.7"/>
             </TextBlock.Effect>
         </TextBlock>
+
+        <!-- status toast (mid-playback messages: quality caps, source switches,
+             token reconnects — the Android floating status parity) -->
+        <Border x:Name="StatusToastHost" HorizontalAlignment="Center" VerticalAlignment="Top"
+                Margin="0,74,0,0" Opacity="0" IsHitTestVisible="False" CornerRadius="999"
+                Background="#E614162A" BorderBrush="#3A3F55" BorderThickness="1" Padding="14,7,16,8">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="2" Opacity="0.5"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="StatusToastDot" Text="●" FontSize="10" Foreground="#8A3FFC"
+                           VerticalAlignment="Center" Margin="0,1,8,0"/>
+                <TextBlock x:Name="StatusToast" Text="" FontSize="13" FontWeight="SemiBold" Foreground="#E9EAF6"
+                           FontFamily="Segoe UI, Segoe UI Variable Text" MaxWidth="560" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

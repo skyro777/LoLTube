@@ -16,7 +16,8 @@
              subtle deep-blue/violet radial tint on top -->
         <Rectangle Fill="{StaticResource WindowTintBrush}" IsHitTestVisible="False"
                    Stretch="Fill" IsEnabled="False"/>
-        <!-- navigation host (content swapped by Services.Navigation) -->
-        <ContentControl x:Name="NavigationHost" Focusable="False"/>
+        <!-- navigation host (content swapped by Services.Navigation; a Grid so
+             the outgoing and incoming views can overlap during the transition) -->
+        <Grid x:Name="NavigationHost" Focusable="False"/>
     </Grid>
 </Window>

@@ -131,12 +131,42 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     public int SyncOffsetMs { get; private set; }
     public List<string> ProvidersTried { get; private set; } = new();
     public int Volume { get; private set; } = 100;
-    public bool Muted { get; private set; }
+    public bool Muted { get; private set; } = false;
     public int? AutoNextCountdownSec { get; private set; }
     public string WebViewUrl { get; private set; } = "";
     public List<SeasonEpisodeUi> Episodes { get; private set; } = new();
     public MediaDetails? Details => _details;
     public long CacheBytesUsed => _proxy.CacheBytesUsed;
+
+    // ── mpv-side track/stats surface (Audio menu / embedded subs / Stats) ─────
+    /// <summary>Audio tracks of the loaded stream (mpv track-list, type audio).</summary>
+    public IReadOnlyList<MpvTrack> AudioTracks => _mpv.Tracks.Where(t => t.IsAudio).ToList();
+    /// <summary>Subtitle tracks embedded in the stream manifest (type sub).</summary>
+    public IReadOnlyList<MpvTrack> EmbeddedSubTracks => _mpv.Tracks.Where(t => t.IsSub).ToList();
+    /// <summary>True while an embedded (mpv-side) subtitle is rendering — the app-side overlay hides.</summary>
+    public bool EmbeddedSubActive { get; private set; }
+    /// <summary>Label of the selected audio track (menu button text).</summary>
+    public string ActiveAudioLabel { get; private set; } = "";
+    /// <summary>VO + decoder dropped frames (stats panel).</summary>
+    public int DroppedFrames { get; private set; }
+    /// <summary>Demuxer video bitrate estimate (bps; 0 until measured).</summary>
+    public double VideoBitrateBps { get; private set; }
+    /// <summary>Decoded video size (video-params w/h; 0 until known).</summary>
+    public int VideoWidth { get; private set; }
+    public int VideoHeight { get; private set; }
+    /// <summary>Stream kind of the current stream (derived from the resolved URL: HLS / DASH / file).</summary>
+    public string StreamKind
+    {
+        get
+        {
+            var url = _currentStream?.Url ?? "";
+            if (url.Length == 0) return "";
+            if (url.Contains(".mpd", StringComparison.OrdinalIgnoreCase)) return "DASH";
+            if (url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase)) return "HLS";
+            if (url.Contains(".mp4", StringComparison.OrdinalIgnoreCase)) return "MP4";
+            return "HTTP";
+        }
+    }
 
     // ── playback session state ───────────────────────────────────────────────
     private PlayRequest? _currentRequest;
@@ -224,6 +254,12 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         _mpv.CacheState += OnMpvCacheState;
         _mpv.DemuxerTime += OnMpvDemuxerTime;
         _mpv.PausedForCache += OnMpvPausedForCache;
+        _mpv.Duration += OnMpvDuration;
+        _mpv.ErrorObserved += ex => AppLog.W("Mpv", "engine fault observed: " + ex.Message);
+        _mpv.TrackListChanged += OnMpvTrackList;
+        _mpv.FrameDrop += OnMpvFrameDrop;
+        _mpv.VideoParamsChanged += OnMpvVideoParams;
+        _mpv.VideoBitrate += OnMpvVideoBitrate;
         _proxy.BandwidthMeasured += OnBandwidthMeasured;
 
         AppLog.I("Player", "controller created (phase Idle)");
@@ -408,7 +444,66 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         ActiveSubLabel = "";
         _sidecarCues = new();
         _userTurnedSubsOff = true; // explicit Off — stays off across source switches
+        if (EmbeddedSubActive)
+        {
+            EmbeddedSubActive = false;
+            Fire(() => _mpv.SetPropertyAsync("sid", "no"), "embedded sub off");
+        }
         AppLog.I("Subs", "subtitles off (user)");
+        RaiseChanged();
+    }
+
+    /// <summary>Select an mpv audio track (in-player Audio menu).</summary>
+    public void SetAudioTrack(int mpvTrackId)
+    {
+        if (_disposed) return;
+        var label = AudioTracks.FirstOrDefault(t => t.Id == mpvTrackId)?.DisplayLabel() ?? "";
+        ActiveAudioLabel = label;
+        AppLog.I("Mpv", $"audio track → {mpvTrackId} ({label})");
+        Fire(() => _mpv.SetPropertyAsync("aid", mpvTrackId), "audio track");
+        RaiseChanged();
+    }
+
+    /// <summary>Audio back to mpv's default selection.</summary>
+    public void SetAudioAuto()
+    {
+        if (_disposed) return;
+        ActiveAudioLabel = "";
+        Fire(() => _mpv.SetPropertyAsync("aid", "auto"), "audio auto");
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Select an EMBEDDED (manifest) subtitle track — mpv renders it natively
+    /// (sid), the app-side overlay steps aside. Per the mpv manual, track ids
+    /// are the same ids used by --sid/--aid.
+    /// </summary>
+    public void SelectEmbeddedSub(int mpvTrackId)
+    {
+        if (_disposed) return;
+        var label = EmbeddedSubTracks.FirstOrDefault(t => t.Id == mpvTrackId)?.DisplayLabel() ?? "";
+        ActiveSubLabel = label.Length > 0 ? label : "From this stream";
+        SelectedSubIndex = -1;
+        EmbeddedSubActive = true;
+        // hide the sidecar overlay (the view keys off ActiveSubCues)
+        ActiveSubCues = new();
+        AppLog.I("Subs", $"embedded subtitle track {mpvTrackId} ({label}) selected — mpv-side rendering");
+        Fire(() => _mpv.SetPropertyAsync("sid", mpvTrackId), "embedded sub");
+        RaiseChanged();
+    }
+
+    /// <summary>Leave embedded-sub mode: mpv-side subs off (sid=no), overlay cues restored.</summary>
+    public void DisableEmbeddedSub()
+    {
+        if (_disposed) return;
+        if (!EmbeddedSubActive) return;
+        EmbeddedSubActive = false;
+        AppLog.I("Subs", "embedded subtitle off — overlay rendering restored");
+        Fire(() => _mpv.SetPropertyAsync("sid", "no"), "embedded sub off");
+        if (_sidecarCues.Count > 0)
+        {
+            ActiveSubCues = _sidecarCues;
+        }
         RaiseChanged();
     }
 
@@ -439,6 +534,9 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             }
         }
         WebViewUrl = url;
+        // Kill the native playback FIRST — otherwise mpv keeps decoding (audio
+        // doubles with the WebView's own player).
+        StopPlayback();
         Phase = PlayerPhase.WebViewFallback;
         StatusText = "Opening the source's own player…";
         AppLog.I("Player", $"WebView fallback: {ProviderLabel(provider)} ({url})");
@@ -888,6 +986,42 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         HandlePlaybackError("mpv init failed", rottenClass: false, codecClass: false);
     }
 
+    /// <summary>Duration observation (id 2) — the reliable path the 2-shot poll
+    /// used to miss: with duration 0 the seek bar, resume and auto-next all die.</summary>
+    private void OnMpvDuration(double duration)
+    {
+        _lastMpvEventMs = NowMs();
+        if (duration > 0 && Math.Abs(DurationSec - duration) > 0.25)
+        {
+            DurationSec = duration;
+            RaiseChanged();
+        }
+    }
+
+    private void OnMpvTrackList(IReadOnlyList<MpvTrack> tracks)
+    {
+        _lastMpvEventMs = NowMs();
+        var audio = tracks.FirstOrDefault(t => t.IsAudio && t.Selected);
+        ActiveAudioLabel = audio is { } a ? a.DisplayLabel() : "";
+        RaiseChanged();
+    }
+
+    private void OnMpvFrameDrop(int voDrops, int decoderDrops)
+    {
+        DroppedFrames = voDrops + decoderDrops;
+    }
+
+    private void OnMpvVideoParams(int w, int h)
+    {
+        VideoWidth = w;
+        VideoHeight = h;
+    }
+
+    private void OnMpvVideoBitrate(double bps)
+    {
+        VideoBitrateBps = bps;
+    }
+
     private void OnMpvEnded()
     {
         _lastMpvEventMs = NowMs();
@@ -1246,7 +1380,12 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             }
             else
             {
+                // Ladder terminal: every source failed — surface the Failed screen
+                // with the retry buttons instead of a silent black video.
                 StatusText = FriendlyError(reason);
+                ErrorMessage = StatusText;
+                Phase = PlayerPhase.Failed;
+                AppLog.E("Recovery", $"ladder exhausted — Failed screen ({reason})");
                 RaiseChanged();
             }
         }
@@ -1297,6 +1436,10 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             if (_proxyStarted) _proxy.StopStream();
             if (!_mpv.IsRunning && _hwnd != IntPtr.Zero)
             {
+                // mpv died mid-playback (crash, driver reset): a bare Attach is
+                // refused while the dead process is still held — reset the host
+                // and spawn a fresh mpv instead.
+                _mpv.Respawn();
                 _mpv.Attach(_hwnd);
             }
             var local = _proxy.MapUrl(stream.Url, stream.Headers);
@@ -1493,8 +1636,21 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         if (_attachedOnce) return;
         try
         {
-            await _attachTcs.Task;
-            _attachedOnce = true;
+            // Bounded wait: if the panel never attaches (construction failure),
+            // surface the Failed screen instead of "Starting playback…" forever.
+            var attached = await Task.WhenAny(_attachTcs.Task, Task.Delay(15_000)).ConfigureAwait(true);
+            if (attached == _attachTcs.Task)
+            {
+                _attachedOnce = true;
+                return;
+            }
+            if (Phase == PlayerPhase.Preparing && !_disposed)
+            {
+                AppLog.E("Mpv", "attach never happened within 15 s — failing playback");
+                Phase = PlayerPhase.Failed;
+                ErrorMessage = "The video surface failed to attach. Retry or open in WebView.";
+                RaiseChanged();
+            }
         }
         catch (Exception ex)
         {
@@ -2015,6 +2171,7 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        try { _attachTcs.TrySetCanceled(); } catch { }
         try { SaveProgressNow(); }
         catch (Exception ex) { AppLog.E("Player", "final progress save failed", ex); }
         try { _loopsCts?.Cancel(); } catch { }

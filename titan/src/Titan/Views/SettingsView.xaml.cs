@@ -644,6 +644,8 @@ public partial class SettingsView : UserControl
     }
 
     // ── Storage card ──────────────────────────────────────────────────────────
+    private TextBlock? _freedText;
+
     private void BuildStorageCard()
     {
         var card = Card("Storage");
@@ -657,6 +659,15 @@ public partial class SettingsView : UserControl
         };
         body.Children.Add(_storageUsedText);
 
+        _freedText = new TextBlock
+        {
+            Text = "",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x5B, 0xD0, 0x8A)),
+            Margin = new Thickness(0, 0, 0, 8),
+            Opacity = 0,
+        };
+
         var clearBtn = new GradientButton("Clear caches now")
         {
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -664,11 +675,16 @@ public partial class SettingsView : UserControl
         };
         clearBtn.Click += (_, _) => Ui.Async(async () =>
         {
+            var before = await Task.Run(MeasureCacheBytes).ConfigureAwait(true);
             AppLog.I("Settings", "manual cache wipe");
             await Task.Run(() => App.WipeCaches()).ConfigureAwait(true);
             await RefreshStorageUsed().ConfigureAwait(true);
+            var after = await Task.Run(MeasureCacheBytes).ConfigureAwait(true);
+            var freedMb = Math.Max(0, before - after) / (1024.0 * 1024.0);
+            ShowFreed(freedMb);
         }, "clear caches");
         body.Children.Add(clearBtn);
+        body.Children.Add(_freedText);
 
         body.Children.Add(MakeToggleRow("Auto-clean on exit (storage janitor)", S.AutoCleanOnExit, v =>
         {
@@ -676,6 +692,35 @@ public partial class SettingsView : UserControl
             Save();
         }));
         CardsHost.Children.Add(card);
+    }
+
+    /// <summary>"Freed X MB" confirmation (Android Settings parity).</summary>
+    private void ShowFreed(double mb)
+    {
+        try
+        {
+            _freedText?.Dispatcher.Invoke(() =>
+            {
+                if (_freedText is null) return;
+                _freedText.Text = mb >= 1
+                    ? $"Freed {mb:0.0} MB"
+                    : mb > 0 ? $"Freed {mb * 1024:0} KB" : "Nothing to clear";
+                _freedText.BeginAnimation(System.Windows.UIElement.OpacityProperty,
+                    new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250)));
+            });
+        }
+        catch { }
+    }
+
+    private static long MeasureCacheBytes()
+    {
+        try
+        {
+            if (!System.IO.Directory.Exists(App.CacheRoot)) return 0L;
+            return System.IO.Directory.EnumerateFiles(App.CacheRoot, "*", System.IO.SearchOption.AllDirectories)
+                .Sum(f => { try { return new System.IO.FileInfo(f).Length; } catch { return 0; } });
+        }
+        catch { return 0L; }
     }
 
     private async Task RefreshStorageUsed()
@@ -742,11 +787,18 @@ public partial class SettingsView : UserControl
         CardsHost.Children.Add(card);
     }
 
-    // ── rebuild (re-renders cards after option changes) ───────────────────────
+    // ── rebuild (re-renders cards after option changes; scroll position is
+    // preserved — the old full reset jumped the view to the top) ──────────────
     private void Rebuild() => Ui.Run(() =>
     {
+        var offset = MainScroll.VerticalOffset;
         CardsHost.Children.Clear();
         BuildAll();
+        if (offset > 0)
+        {
+            MainScroll.UpdateLayout();
+            MainScroll.ScrollToVerticalOffset(Math.Min(offset, Math.Max(0, MainScroll.ExtentHeight - MainScroll.ViewportHeight)));
+        }
     }, "settings rebuild");
 
     // ── chrome ────────────────────────────────────────────────────────────────

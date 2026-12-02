@@ -265,7 +265,30 @@ public partial class DetailsView : UserControl, INavigationAware
         Ui.Run(() =>
         {
             _descriptionExpanded = !_descriptionExpanded;
-            DescriptionText.MaxHeight = _descriptionExpanded ? double.PositiveInfinity : 66;
+            // animate the reveal instead of snapping MaxHeight
+            var to = _descriptionExpanded ? double.PositiveInfinity : 66;
+            try
+            {
+                if (_descriptionExpanded)
+                {
+                    // measure the full height first, then animate to it
+                    DescriptionText.MaxHeight = double.PositiveInfinity;
+                    DescriptionText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    var full = DescriptionText.DesiredSize.Height;
+                    DescriptionText.BeginAnimation(TextBlock.MaxHeightProperty,
+                        new DoubleAnimation(66, Math.Max(66, full), TimeSpan.FromMilliseconds(220))
+                        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                }
+                else
+                {
+                    DescriptionText.BeginAnimation(TextBlock.MaxHeightProperty, null);
+                    DescriptionText.MaxHeight = 66;
+                    DescriptionText.BeginAnimation(TextBlock.MaxHeightProperty,
+                        new DoubleAnimation(DescriptionText.ActualHeight, 66, TimeSpan.FromMilliseconds(180))
+                        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                }
+            }
+            catch { DescriptionText.MaxHeight = to; }
             MoreButton.Content = _descriptionExpanded ? "less" : "more";
         }, "description toggle");
     }
@@ -285,11 +308,13 @@ public partial class DetailsView : UserControl, INavigationAware
                 Padding = new Thickness(16, 6, 16, 7),
                 Margin = new Thickness(0, 0, 8, 8),
                 Cursor = Cursors.Hand,
-                Background = selected
-                    ? GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC))
-                    : new SolidColorBrush(Color.FromArgb(0xE6, 0x1A, 0x1D, 0x2E)),
+                Background = new SolidColorBrush(selected
+                    ? Color.FromArgb(0xCC, 0x3A, 0x3F, 0x6A)
+                    : Color.FromArgb(0xE6, 0x1A, 0x1D, 0x2E)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0xE6, 0x2A, 0x2D, 0x42)),
                 BorderThickness = new Thickness(1),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
                 Child = new TextBlock
                 {
                     Text = $"Season {season}",
@@ -298,6 +323,12 @@ public partial class DetailsView : UserControl, INavigationAware
                     Foreground = selected ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
                 },
             };
+            if (selected)
+            {
+                bd.BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x5D, 0xFF));
+            }
+            Fx.HoverScale(bd, 1.05, 110);
+            Fx.Press(bd, 0.94, 60, 220);
             var s = season;
             bd.MouseLeftButtonUp += (_, _) => Ui.Run(() => _vm.SetSeason(s), "season select");
             SeasonChips.Children.Add(bd);
@@ -325,6 +356,30 @@ public partial class DetailsView : UserControl, INavigationAware
         root.MouseLeftButtonUp += (_, _) => Ui.Run(() => _vm.PlayEpisode(ep), "episode play");
         root.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Ui.Run(() => _vm.PlayEpisode(ep), "episode play"); e.Handled = true; } };
 
+        // hover/press micro-interactions (the row now FEELS interactive)
+        var hoverTint = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.FromArgb(0x66, 0x14, 0x16, 0x2A)),
+            Opacity = 0,
+            IsHitTestVisible = false,
+        };
+        var accentBar = new Border
+        {
+            Width = 3,
+            CornerRadius = new CornerRadius(2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new Thickness(-6, 2, 0, 2),
+            Background = GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC)),
+            Opacity = 0,
+            IsHitTestVisible = false,
+        };
+        Grid.SetColumnSpan(hoverTint, 2);
+        Grid.SetColumnSpan(accentBar, 2);
+        root.Children.Add(hoverTint);
+        root.Children.Add(accentBar);
+
         // thumb with progress + watched mark
         var thumbHost = new Grid { Width = tw, Height = th };
         var thumbBorder = new Border
@@ -333,6 +388,8 @@ public partial class DetailsView : UserControl, INavigationAware
             Background = new SolidColorBrush(Color.FromRgb(0x10, 0x12, 0x20)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36)),
             BorderThickness = new Thickness(1),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new ScaleTransform(1, 1),
         };
         var thumbClip = new Grid { Clip = Ui.RoundedClip(tw, th, 8) };
         var img = new Image { Stretch = Stretch.UniformToFill };
@@ -397,6 +454,31 @@ public partial class DetailsView : UserControl, INavigationAware
         Grid.SetColumn(thumbHost, 0);
         root.Children.Add(thumbHost);
 
+        // hover: tint fades in, thumb lifts, accent bar appears; press: squash
+        root.MouseEnter += (_, _) => Ui.Run(() =>
+        {
+            hoverTint.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+            accentBar.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+            if (thumbBorder.RenderTransform is ScaleTransform sc)
+            {
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 1.04, TimeSpan.FromMilliseconds(140)));
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 1.04, TimeSpan.FromMilliseconds(140)));
+            }
+            thumbBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x5D, 0xFF));
+        }, "episode hover in");
+        root.MouseLeave += (_, _) => Ui.Run(() =>
+        {
+            hoverTint.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(140)));
+            accentBar.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(140)));
+            if (thumbBorder.RenderTransform is ScaleTransform sc)
+            {
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+                sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+            }
+            thumbBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36));
+        }, "episode hover out");
+        Fx.Press(root, 0.985, 60, 200);
+
         // text side
         var textPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
         Grid.SetColumn(textPanel, 1);
@@ -415,6 +497,7 @@ public partial class DetailsView : UserControl, INavigationAware
         textPanel.Children.Add(name);
 
         var metaBits = new List<string> { $"S{ep.Season}E{ep.Number}" };
+        if (!string.IsNullOrEmpty(ep.FirstAired)) metaBits.Add(ep.FirstAired);
         if (ep.RuntimeMin > 0) metaBits.Add($"{ep.RuntimeMin}m");
         if (ep.Rating > 0) metaBits.Add(ep.Rating.ToString("0.0"));
         var meta = new TextBlock
@@ -425,6 +508,24 @@ public partial class DetailsView : UserControl, INavigationAware
             Margin = new Thickness(0, 2, 0, 0),
         };
         textPanel.Children.Add(meta);
+
+        // episode overview (2-line, Android parity — was missing entirely)
+        if (!string.IsNullOrWhiteSpace(ep.Overview))
+        {
+            var overview = new TextBlock
+            {
+                Text = ep.Overview,
+                FontSize = 11.5,
+                FontFamily = new FontFamily("Segoe UI, Segoe UI Variable Text"),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xB5)),
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 32,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 3, 0, 0),
+                Opacity = 0.85,
+            };
+            textPanel.Children.Add(overview);
+        }
 
         if (startMs > 0)
         {

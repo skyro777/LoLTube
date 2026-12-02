@@ -1,12 +1,35 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Titan.Data;
 using Titan.Util;
 
 namespace Titan.Player;
+
+/// <summary>One entry of mpv's track-list (audio / video / sub), as surfaced for
+/// the in-player Audio menu and the "From this stream" subtitle group.</summary>
+public sealed record MpvTrack(
+    int Id,
+    string Type,
+    string Title,
+    string Lang,
+    bool Selected)
+{
+    public bool IsAudio => Type == "audio";
+    public bool IsSub => Type == "sub";
+
+    /// <summary>Human label: language (upper) or title, else the type.</summary>
+    public string DisplayLabel()
+    {
+        var lang = (Lang ?? "").Trim();
+        if (lang.Length > 0) return lang.ToUpperInvariant();
+        var t = (Title ?? "").Trim();
+        return t.Length > 0 ? t : Type;
+    }
+}
 
 /// <summary>
 /// mpv.exe host — spawned as a child process, reparented into a WPF HWND via
@@ -44,6 +67,9 @@ public sealed class MpvHost : IDisposable
         }
     }
 
+    /// <summary>mpv's own track list snapshot (updated via track-list observation).</summary>
+    public IReadOnlyList<MpvTrack> Tracks { get; private set; } = Array.Empty<MpvTrack>();
+
     public IntPtr AttachedHwnd { get; private set; }
 
     // ── events (raised on the captured UI SynchronizationContext) ──────────
@@ -56,14 +82,26 @@ public sealed class MpvHost : IDisposable
     public event Action<double>? DemuxerTime;
     public event Action<bool>? PausedForCache;
     public event Action<Exception>? ErrorObserved;
+    /// <summary>mpv track-list changed (file loaded / track switched) — audio + sub menus.</summary>
+    public event Action<IReadOnlyList<MpvTrack>>? TrackListChanged;
+    /// <summary>VO + decoder dropped-frame counters (stats panel).</summary>
+    public event Action<int, int>? FrameDrop;
+    /// <summary>Decoded video size (video-params w/h).</summary>
+    public event Action<int, int>? VideoParamsChanged;
+    /// <summary>Demuxer-level video bitrate estimate (bps).</summary>
+    public event Action<double>? VideoBitrate;
 
-    /// <summary>Property observations registered at startup (contract §3 I-2a).</summary>
+    /// <summary>Property observations registered at startup (contract §3 I-2a).
+    /// 12–16: track-list / drop counters / video-bitrate / video-params (the
+    /// Audio menu, embedded-subtitle group and stats-panel surface).</summary>
     private static readonly (int Id, string Prop)[] Observations =
     {
             (1, "time-pos"), (2, "duration"), (3, "pause"), (4, "eof-reached"),
             (5, "seekable"), (6, "cache-buffering-state"), (7, "demuxer-cache-time"),
             (8, "paused-for-cache"), (9, "volume"), (10, "media-name"),
             (11, "stream-open-filename"),
+            (12, "track-list"), (13, "frame-drop-count"), (14, "decoder-frame-drop-count"),
+            (15, "video-bitrate"), (16, "video-params"),
         };
 
     /// <summary>Spawn mpv, wait for the pipe, run the hello handshake, observe properties.</summary>
@@ -133,6 +171,7 @@ public sealed class MpvHost : IDisposable
             }
             _proc.EnableRaisingEvents = true;
             _proc.Exited += OnProcessExited;
+            AssignToKillOnExitJob(_proc);
         }
         catch (Exception ex)
         {
@@ -194,6 +233,141 @@ public sealed class MpvHost : IDisposable
         };
         return candidates.FirstOrDefault(File.Exists);
     }
+
+    // ── Win32 kill-on-close job (orphaned-mpv protection) ─────────────────────
+    // mpv.exe runs --idle=yes; if Titan dies ungracefully (crash, kill), mpv
+    // would keep decoding — and playing audio — forever. A Job Object with
+    // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE ties the child's lifetime to ours:
+    // the OS kills mpv the moment our process handle table closes.
+
+    private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+    private const int JobObjectExtendedLimitInformationClass = 9;
+    private static IntPtr _killJob;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, IntPtr lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr hJob, int infoClass,
+        ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo, int cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    private static void AssignToKillOnExitJob(Process proc)
+    {
+        try
+        {
+            if (_killJob == IntPtr.Zero)
+            {
+                _killJob = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
+                if (_killJob == IntPtr.Zero)
+                {
+                    AppLog.W(Tag, "job object creation failed — orphaned-mpv guard off");
+                    return;
+                }
+                var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+                {
+                    BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+                    {
+                        LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    },
+                };
+                if (!SetInformationJobObject(_killJob, JobObjectExtendedLimitInformationClass, ref info,
+                        Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
+                    AppLog.W(Tag, "job object config failed — orphaned-mpv guard off");
+            }
+            if (!AssignProcessToJobObject(_killJob, proc.Handle))
+                AppLog.W(Tag, "assign mpv to job failed — orphaned-mpv guard off for this spawn");
+        }
+        catch (Exception ex)
+        {
+            AppLog.W(Tag, "job-object setup failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Reset the host so a fresh <see cref="Attach"/> can spawn a brand-new mpv
+    /// process. Used by the controller's full rebuild after mpv died mid-playback
+    /// (Attach refuses a second call while the dead _proc is still held — this
+    /// clears it, plus the one-shot IPC state).
+    /// </summary>
+    public void Respawn()
+    {
+        KillProcess();
+        try { _reader?.Dispose(); } catch { }
+        try { _pipe?.Dispose(); } catch { }
+        try { _proc?.Dispose(); } catch { }
+        _proc = null;
+        _pipe = null;
+        _reader = null;
+        _dead = false;
+        _endedPosted = false;
+        _eofSignaled = false;
+        AppLog.I(Tag, "mpv host reset for respawn");
+    }
+
+    // ── track-list + stats observation (Audio menu / embedded subs / Stats) ──
+
+    /// <summary>Parse a track-list JSON array into the snapshot + event.</summary>
+    private void HandleTrackList(JsonElement data)
+    {
+        try
+        {
+            var list = new List<MpvTrack>();
+            foreach (var t in data.EnumerateArray())
+            {
+                if (t.ValueKind != JsonValueKind.Object) continue;
+                var id = t.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt32() : 0;
+                var type = t.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String ? typeEl.GetString() ?? "" : "";
+                if (id <= 0 || (type != "audio" && type != "sub" && type != "video")) continue;
+                var title = t.TryGetProperty("title", out var titleEl) && titleEl.ValueKind == JsonValueKind.String ? titleEl.GetString() ?? "" : "";
+                var lang = t.TryGetProperty("lang", out var langEl) && langEl.ValueKind == JsonValueKind.String ? langEl.GetString() ?? "" : "";
+                var selected = t.TryGetProperty("selected", out var selEl) && selEl.ValueKind == JsonValueKind.Boolean && selEl.GetBoolean();
+                list.Add(new MpvTrack(id, type, title, lang, selected));
+            }
+            Tracks = list;
+            TrackListChanged?.Invoke(list);
+        }
+        catch (Exception ex)
+        {
+            AppLog.W(Tag, "track-list parse failed: " + ex.Message);
+        }
+    }
+
+    private int _voDrops; // observation 13's value while 14 arrives
 
     private bool ConnectPipe(int totalTimeoutMs)
     {
@@ -324,6 +498,35 @@ public sealed class MpvHost : IDisposable
                     case 8: // paused-for-cache
                         if (hasData && (data.ValueKind == JsonValueKind.True || data.ValueKind == JsonValueKind.False))
                             Post(() => PausedForCache?.Invoke(data.GetBoolean()));
+                        break;
+                    case 12: // track-list (full array on every change)
+                        if (hasData && data.ValueKind == JsonValueKind.Array)
+                            Post(() => HandleTrackList(data));
+                        break;
+                    case 13: // frame-drop-count (VO drops — kept until 14 lands so the pair reports together)
+                        if (hasData && data.ValueKind == JsonValueKind.Number)
+                            _voDrops = data.GetInt32();
+                        break;
+                    case 14: // decoder-frame-drop-count
+                        if (hasData && data.ValueKind == JsonValueKind.Number)
+                            Post(() => FrameDrop?.Invoke(_voDrops, data.GetInt32()));
+                        break;
+                    case 15: // video-bitrate (demuxer packet-level estimate, bps)
+                        if (hasData && data.ValueKind == JsonValueKind.Number)
+                            Post(() => VideoBitrate?.Invoke(data.GetDouble()));
+                        break;
+                    case 16: // video-params { w, h, … }
+                        if (hasData && data.ValueKind == JsonValueKind.Object)
+                            Post(() =>
+                            {
+                                try
+                                {
+                                    var w = data.TryGetProperty("w", out var we) && we.ValueKind == JsonValueKind.Number ? we.GetInt32() : 0;
+                                    var h = data.TryGetProperty("h", out var he) && he.ValueKind == JsonValueKind.Number ? he.GetInt32() : 0;
+                                    if (w > 0 && h > 0) VideoParamsChanged?.Invoke(w, h);
+                                }
+                                catch { /* cosmetic stat — never fatal */ }
+                            });
                         break;
                     // 5 seekable / 9 volume / 10 media-name / 11 stream-open-filename: observed
                     // for mpv-side consistency; no dedicated event in the contract API.

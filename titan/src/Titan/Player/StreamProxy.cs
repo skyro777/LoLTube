@@ -247,19 +247,26 @@ public sealed class StreamProxy : IDisposable
         {
             await _connGuard.WaitAsync(ct).ConfigureAwait(false);
             using (client)
-            using (var idleCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 var stream = client.GetStream();
                 var keepAlive = true;
                 while (keepAlive && !ct.IsCancellationRequested)
                 {
-                    idleCts.CancelAfter(HeaderReadTimeoutMs);
+                    // Fresh linked CTS PER REQUEST: the head-read idle timeout must
+                    // never carry over (a reused CTS that keeps its timer armed can
+                    // cancel the connection MID-BODY on a connection that is
+                    // actively serving a long stream — mpv sees a reset and the
+                    // watchdog treats it as a rebuffer).
                     RequestHead? head;
-                    try
+                    using (var headCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                     {
-                        head = await ReadRequestHeadAsync(stream, idleCts.Token).ConfigureAwait(false);
+                        headCts.CancelAfter(HeaderReadTimeoutMs);
+                        try
+                        {
+                            head = await ReadRequestHeadAsync(stream, headCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) { break; }
                     }
-                    catch (OperationCanceledException) { break; }
                     var version = head?.Version ?? "HTTP/1.1";
                     string? connHeader = null;
                     if (head != null && head.Headers.TryGetValue("Connection", out var c)) connHeader = c;

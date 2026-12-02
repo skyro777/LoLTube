@@ -283,8 +283,24 @@ public class PosterCard : ContentControl
         Content = _card;
         MouseEnter += (_, _) => Hover(true);
         MouseLeave += (_, _) => Hover(false);
+        PreviewMouseLeftButtonDown += (_, _) => Press(true);
+        PreviewMouseLeftButtonUp += (_, _) => Press(false);
         MouseLeftButtonUp += OnClickUp;
         UpdateMetaVisual();
+    }
+
+    /// <summary>Press micro-interaction: squash to 0.96, spring back with
+    /// BackEase overshoot — the click is FELT (Fx.Press semantics inlined so
+    /// it shares the hover ScaleTransform: last gesture wins).</summary>
+    private void Press(bool down)
+    {
+        var to = down ? 0.96 : 1.0;
+        var ms = down ? 70 : 260;
+        var ease = down ? null : (IEasingFunction)new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.3 };
+        _scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(_scale.ScaleX, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
+        _scale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(_scale.ScaleY, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
     }
 
     private static Border MakeChip(string text, bool highlight = false)
@@ -545,9 +561,11 @@ public class ToggleSwitch : ContentControl
 
     public event EventHandler? Toggled;
 
-    private readonly Border _track;
     private readonly Border _thumb;
+    private readonly Border _trackOverlay; // animated ON-state gradient (crossfades)
+    private readonly Border _trackBase;    // permanent OFF-state track + focus ring
     private readonly TranslateTransform _thumbX = new();
+    private readonly ScaleTransform _pressScale = new(1, 1);
 
     public ToggleSwitch()
     {
@@ -557,13 +575,20 @@ public class ToggleSwitch : ContentControl
         Cursor = Cursors.Hand;
         Background = Brushes.Transparent;
 
-        _track = new Border
+        _trackBase = new Border
         {
             Width = 48, Height = 24,
             CornerRadius = new CornerRadius(999),
+            Background = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36)),
             BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x42)),
+        };
+        _trackOverlay = new Border
+        {
+            Width = 48, Height = 24,
+            CornerRadius = new CornerRadius(999),
+            Background = GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC)),
+            Opacity = 0,
         };
         _thumb = new Border
         {
@@ -576,12 +601,30 @@ public class ToggleSwitch : ContentControl
             RenderTransform = _thumbX,
         };
         var host = new Grid();
-        host.Children.Add(_track);
+        host.Children.Add(_trackBase);
+        host.Children.Add(_trackOverlay);
         host.Children.Add(_thumb);
         Content = host;
+        RenderTransformOrigin = new Point(0.5, 0.5);
+        RenderTransform = _pressScale;
+        PreviewMouseLeftButtonDown += (_, _) => _pressScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(_pressScale.ScaleX, 0.96, TimeSpan.FromMilliseconds(60)));
+        PreviewMouseLeftButtonDown += (_, _) => _pressScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(_pressScale.ScaleY, 0.96, TimeSpan.FromMilliseconds(60)));
+        PreviewMouseLeftButtonUp += (_, _) => ReleasePressScale();
+        MouseLeave += (_, _) => ReleasePressScale();
         MouseLeftButtonUp += (_, _) => Toggle();
         KeyDown += (_, e) => { if (e.Key == Key.Enter || e.Key == Key.Space) { Toggle(); e.Handled = true; } };
         UpdateVisual(instant: true);
+    }
+
+    private void ReleasePressScale()
+    {
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 1.3 };
+        _pressScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(_pressScale.ScaleX, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        _pressScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(_pressScale.ScaleY, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
     }
 
     private static void OnCheckedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -597,10 +640,19 @@ public class ToggleSwitch : ContentControl
     private void UpdateVisual(bool instant)
     {
         var on = IsChecked;
-        _track.Background = on
-            ? GradientUtil.Grad(Color.FromRgb(0x4A, 0x5D, 0xFF), Color.FromRgb(0x8A, 0x3F, 0xFC))
-            : new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x36));
-        _track.BorderBrush = on
+        if (instant)
+        {
+            _trackOverlay.BeginAnimation(UIElement.OpacityProperty, null);
+            _trackOverlay.Opacity = on ? 1 : 0;
+        }
+        else
+        {
+            // animated track crossfade in sync with the thumb
+            _trackOverlay.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(_trackOverlay.Opacity, on ? 1 : 0, TimeSpan.FromMilliseconds(150))
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+        _trackBase.BorderBrush = on
             ? new SolidColorBrush(Color.FromRgb(0x5B, 0x6E, 0xFF))
             : new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x42));
         var to = on ? 22.0 : 0.0;
@@ -617,15 +669,17 @@ public class ToggleSwitch : ContentControl
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnGotKeyboardFocus(e);
-        _track.BorderBrush = new SolidColorBrush(Color.FromRgb(0x8A, 0x3F, 0xFC));
+        _trackBase.BorderBrush = new SolidColorBrush(Color.FromRgb(0x8A, 0x3F, 0xFC));
+        _trackBase.BorderThickness = new Thickness(1.6);
     }
 
     protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnLostKeyboardFocus(e);
-        _track.BorderBrush = IsChecked
+        _trackBase.BorderBrush = IsChecked
             ? new SolidColorBrush(Color.FromRgb(0x5B, 0x6E, 0xFF))
             : new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x42));
+        _trackBase.BorderThickness = new Thickness(1);
     }
 }
 
@@ -768,6 +822,26 @@ public static class Flyouts
             Child = border,
         };
         popup.IsOpen = true;
+
+        // entrance: fade + rise 10 px + slight scale settle (beyond the plain
+        // WPF fade) — the menu FLOATS in instead of popping.
+        try
+        {
+            border.RenderTransformOrigin = new Point(0.5, 0.5);
+            var rise = new TranslateTransform(0, 10);
+            var sc = new ScaleTransform(0.98, 0.98);
+            var group = new TransformGroup();
+            group.Children.Add(rise);
+            group.Children.Add(sc);
+            border.RenderTransform = group;
+            rise.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(0.98, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(0.98, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+        catch { /* cosmetic */ }
         return popup;
     }
 }
