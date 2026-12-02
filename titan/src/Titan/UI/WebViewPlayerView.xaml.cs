@@ -120,24 +120,27 @@ public partial class WebViewPlayerView : UserControl
             try { core?.Navigate("about:blank"); } catch (Exception) { }
         }
         catch (Exception) { /* teardown */ }
-        CloseControl();
     }
 
     /// <summary>
-    /// Close the underlying WebView2 control (its browser process would
-    /// otherwise outlive the view — one leaked browser per fallback entry).
-    /// The SDK exposes Close() on the WPF control from 1.0.x — guarded in case
-    /// of an older runtime.
+    /// Halt the fallback page without disposing the control (the WPF WebView2
+    /// control of SDK 1.0.4370.26 exposes no Close/Dispose — the browser process
+    /// is owned by the shared environment and lives with the app; navigating to
+    /// about:blank stops the site's playback/audio and drops its renderer work).
+    /// The one-instance-per-PlayerView reuse in the host view is what bounds the
+    /// renderer lifetime.
     /// </summary>
     public void CloseControl()
     {
         try
         {
-            Web.Close();
+            var core = Web.CoreWebView2;
+            try { core?.Stop(); } catch (Exception) { }
+            try { core?.Navigate("about:blank"); } catch (Exception) { }
         }
         catch (Exception ex)
         {
-            AppLog.W(Tag, "webview close: " + ex.Message);
+            AppLog.W(Tag, "webview halt: " + ex.Message);
         }
     }
 

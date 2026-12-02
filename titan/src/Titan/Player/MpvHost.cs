@@ -355,7 +355,9 @@ public sealed class MpvHost : IDisposable
                 if (id <= 0 || (type != "audio" && type != "sub" && type != "video")) continue;
                 var title = t.TryGetProperty("title", out var titleEl) && titleEl.ValueKind == JsonValueKind.String ? titleEl.GetString() ?? "" : "";
                 var lang = t.TryGetProperty("lang", out var langEl) && langEl.ValueKind == JsonValueKind.String ? langEl.GetString() ?? "" : "";
-                var selected = t.TryGetProperty("selected", out var selEl) && selEl.ValueKind == JsonValueKind.Boolean && selEl.GetBoolean();
+                var selected = t.TryGetProperty("selected", out var selEl)
+                    && selEl.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    && selEl.GetBoolean();
                 list.Add(new MpvTrack(id, type, title, lang, selected));
             }
             Tracks = list;
