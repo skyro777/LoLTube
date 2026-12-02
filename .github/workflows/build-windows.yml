@@ -14,6 +14,11 @@ permissions:
 env:
   # Official unmodified mpv player build (mpv.exe + vendor DLLs) — pinned release.
   MPV_7Z: https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-29-6a98198312/mpv-x86_64-20261129-git-6a98198312.7z
+  # Official Vulkan Runtime loader (Apache-2.0, LunarG/Khronos). mpv.exe links
+  # vulkan-1.dll; the DLL only exists in System32 when the GPU driver installs
+  # Vulkan — on machines without it mpv dies at process start with
+  # "vulkan-1.dll was not found" (black screen + system error dialog).
+  VULKAN_RT_ZIP: https://vulkan.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip
 
 jobs:
   windows:
@@ -47,6 +52,19 @@ jobs:
           Copy-Item "$mpvDir\*" out\mpv\ -Recurse -Force
           Remove-Item mpv.7z, mpv-extract -Recurse -Force
           "mpv bundled: " + (Get-ChildItem out\mpv | Measure-Object).Count + " files"
+
+      - name: Bundle Vulkan loader (vulkan-1.dll — mpv.exe links it; not all GPU drivers ship it)
+        run: |
+          Invoke-WebRequest -Uri $env:VULKAN_RT_ZIP -OutFile vulkanrt.zip
+          Expand-Archive vulkanrt.zip -DestinationPath vulkanrt-extract -Force
+          $dll = Get-ChildItem vulkanrt-extract -Recurse -Filter vulkan-1.dll |
+                 Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+          if (-not $dll) { throw "x64 vulkan-1.dll not found in Vulkan runtime archive" }
+          Copy-Item $dll.FullName out\mpv\vulkan-1.dll -Force
+          $license = Get-ChildItem vulkanrt-extract -Recurse -Filter VulkanRT-License.txt | Select-Object -First 1
+          if ($license) { Copy-Item $license.FullName out\mpv\VulkanRT-License.txt -Force }
+          "vulkan-1.dll bundled (SHA256 " + (Get-FileHash out\mpv\vulkan-1.dll -Algorithm SHA256).Hash.Substring(0,16) + "...)"
+          Remove-Item vulkanrt.zip, vulkanrt-extract -Recurse -Force
 
       - name: Code-sign Titan binaries (self-signed cert from repo secrets)
         env:

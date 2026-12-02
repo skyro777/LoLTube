@@ -101,6 +101,11 @@ public sealed class MpvHost : IDisposable
                     "--keepaspect=yes",
                     "--hwdec=auto",
                     "--vo=gpu-next",
+                    // Render via Direct3D 11 — universally present on Win10/11.
+                    // Never ask for Vulkan: some GPU drivers don't ship the Vulkan
+                    // runtime (vulkan-1.dll), and mpv.exe links the loader, so a
+                    // Vulkan-default launch can die before the IPC pipe exists.
+                    "--gpu-api=d3d11",
                     "--force-window=no",
                     "--no-osc",
                     "--no-input-default",
@@ -142,6 +147,17 @@ public sealed class MpvHost : IDisposable
         if (!ConnectPipe(AttachTimeoutMs))
         {
             AppLog.E(Tag, $"IPC pipe connect failed within {AttachTimeoutMs / 1000} s");
+            try
+            {
+                // Distinguish the two classic spawn failures so the log pinpoints
+                // the cause next time: a DLL/loader error kills the process (and
+                // pops a system dialog) before the pipe is ever created.
+                if (_proc is { HasExited: true })
+                    AppLog.E(Tag, $"mpv exited during init (code {_proc.ExitCode}) — broken mpv folder or missing DLL dependency (e.g. vulkan-1.dll)");
+                else
+                    AppLog.E(Tag, "mpv alive but pipe never appeared — blocked by a system error dialog or hung at init");
+            }
+            catch { }
             KillProcess();
             Post(() => InitFailed?.Invoke());
             return false;
