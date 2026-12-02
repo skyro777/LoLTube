@@ -32,7 +32,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.1.0)");
+            AppLog.I("App", "Titan starting (Titan v1.2.0 — mpv spawn fix + airspace overlay)");
         }
         catch (Exception ex)
         {

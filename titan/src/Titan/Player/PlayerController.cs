@@ -323,21 +323,36 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     }
 
     /// <summary>The UI calls this when its mpv host panel has been created —
-    /// LoadAsync waits for it before arming the first stream.</summary>
+    /// LoadAsync waits for it before arming the first stream. v1.2.0: the
+    /// spawn + 5 s pipe wait now runs on a worker thread (it used to freeze the
+    /// UI for the whole window whenever mpv was broken), and a previously-dead
+    /// mpv is Respawned first so Retry actually works (it used to dead-loop
+    /// through the 15 s watchdog every time).</summary>
     public bool AttachHwnd(IntPtr hwnd)
     {
         if (_disposed) return false;
         _hwnd = hwnd;
-        var ok = false;
-        try { ok = _mpv.IsRunning || _mpv.Attach(hwnd); }
-        catch (Exception ex) { AppLog.E("Mpv", "attach failed", ex); }
-        if (ok)
+        if (_mpv.IsRunning)
         {
             _attachedOnce = true;
             _attachTcs.TrySetResult();
+            RaiseChanged();
+            return true;
         }
-        RaiseChanged();
-        return ok;
+        if (_mpv.NeedsRespawn) _mpv.Respawn();
+        _ = Task.Run(() =>
+        {
+            var ok = false;
+            try { ok = _mpv.Attach(hwnd); }
+            catch (Exception ex) { AppLog.E("Mpv", "attach failed", ex); }
+            if (ok)
+            {
+                _attachedOnce = true;
+                _attachTcs.TrySetResult();
+            }
+            RaiseChanged();
+        });
+        return true;
     }
 
     public void PauseToggle()
@@ -982,8 +997,30 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     private void OnMpvInitFailed()
     {
         _lastMpvEventMs = NowMs();
-        AppLog.E("Mpv", "mpv init failed");
-        HandlePlaybackError("mpv init failed", rottenClass: false, codecClass: false);
+        // v1.2.0: the REAL reason mpv died (translated exit code + mpv's own
+        // output tail — e.g. the literal "Error parsing option ..." line) now
+        // surfaces in the log AND on the Failed screen instead of a generic
+        // attach message 15 s later. Spawn-time failures are deterministic
+        // (bad binary/args/DLL): re-preparing cannot fix them, so the recovery
+        // ladder is skipped — straight to Failed with the full reason.
+        var detail = "";
+        try { detail = _mpv.FailureSummary(); } catch { }
+        AppLog.E("Mpv", detail.Length > 0 ? "mpv init failed — " + detail : "mpv init failed");
+        StatusText = "Playback engine failed to start";
+        ErrorMessage = InitFailureMessage(detail);
+        Phase = PlayerPhase.Failed;
+        RaiseChanged();
+    }
+
+    private static string InitFailureMessage(string detail)
+    {
+        var d = (detail ?? "").Trim();
+        if (d.Length > 0)
+        {
+            if (d.Length > 700) d = d[..697] + "…";
+            return $"The mpv playback engine failed to start — {d}";
+        }
+        return "The mpv playback engine failed to start. Retry, or open in WebView.";
     }
 
     /// <summary>Duration observation (id 2) — the reliable path the 2-shot poll
@@ -1646,9 +1683,15 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             }
             if (Phase == PlayerPhase.Preparing && !_disposed)
             {
-                AppLog.E("Mpv", "attach never happened within 15 s — failing playback");
+                var why = "";
+                try { if (!_mpv.IsRunning) why = _mpv.FailureSummary(); } catch { }
+                if (why.Length > 600) why = why[..597] + "…";
+                AppLog.E("Mpv", "attach never happened within 15 s — failing playback"
+                    + (why.Length > 0 ? " — " + why : ""));
                 Phase = PlayerPhase.Failed;
-                ErrorMessage = "The video surface failed to attach. Retry or open in WebView.";
+                ErrorMessage = "The video surface failed to attach"
+                    + (why.Length > 0 ? $" — {why}" : "")
+                    + ". Retry or open in WebView.";
                 RaiseChanged();
             }
         }

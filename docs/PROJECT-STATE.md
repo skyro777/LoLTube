@@ -179,3 +179,23 @@ The user declared the Android app complete and asked for **"Titan"**, a Windows 
 **Sandbox notes (keep carrying forward)**: the clone at /home/z/loltube-src is depth-1 with the PAT; commit+push early (done: 42981a6 vulkan-only first, then ad8192d full). Local compile via `/home/z/.dotnet` + EnableWindowsTargeting was used in earlier sessions — NOT available this session (no .NET SDK in this sandbox image; relied on the review-agent pass instead).
 
 **CI OUTCOME (v1.1.0 round)**: two iterations — ad8192d/402c0f0 failed on exactly two compile errors (`JsonValueKind.Boolean` doesn't exist in System.Text.Json — fixed with a True/False pattern; WPF `WebView2` has no `Close()` in SDK 1.0.4370.26 — fixed by halting the page + the one-instance reuse bounding the renderer). **baf9bba SUCCEEDED (run 46891516147)**: 253 published files, mpv folder 8 files **including vulkan-1.dll (SHA256 8644669401D2C080…)**, Titan.exe/Titan.dll signed, `Titan-win-x64.zip` 114.1 MiB **live on the rolling `titan-latest` release (updated 2026-12-02 13:28 UTC)**. The intermediate vulkan-only commit 42981a6 ALSO built successfully (run 46881942174) — the workflow bundling path was validated twice.
+
+---
+
+## v1.2.0 — the REAL black-screen root cause: invalid mpv option + WPF airspace (current round)
+
+**User field report #3 (log.txt, v1.1.0 session)**: STILL black screen on play, no loading screen, 2-3 failed attempts so far. Critical new evidence: `mpv exited during init (code 1)`.
+
+**Root cause #1 — THE fix (empirically reproduced with a real mpv 0.40 binary by research agent 1-a)**:
+`--no-input-default` is **NOT an mpv option** (the real one is `--input-default-bindings`). mpv's CLI parser does EXACT-name matching → `Error parsing option no-input-default (option not found)` → **exit code 1 BEFORE the IPC pipe is ever created**. This fits perfectly: DLL failures exit `0xC0000135`, not 1 — v1.1.0's vulkan bundling DID work; mpv then died on its own command line instead. `--no-terminal` ("completely silences any message output") + no stream redirection made the reason invisible for three rounds.
+
+**Root cause #2 (why "not even loading screen appears")**: WPF airspace — the black `MpvPanel` child HWND renders ABOVE all WPF overlays in the same top-level window. The loading spinner, the Failed card, top/bottom bars, subtitles and toast were all there — just covered. Only `Flyouts` popups (top-level HWNDs) render above the video surface.
+
+**v1.2.0 changes**:
+
+1. **MpvHost.cs** — every spawn arg verified vs the manual + empirically: `--no-input-default-bindings` (THE fix), canonical `--sid=no`/`--audio-display=no`, dropped `--no-terminal`, added `--no-config`, input-ownership set (`--input-vo-keyboard=no --no-input-cursor --input-media-keys=no --input-builtin-bindings=no --input-builtin-dragging=no --input-builtin-drag-and-drop=no --media-controls=no --cursor-autohide=no`), `--vo=gpu-next,gpu` fallback chain, `--no-msg-color --msg-level=all=error`, `--log-file=%TEMP%\Titan\mpv-diag\` (auto-purged >2 days). **stdout+stderr both redirected** into a 400-line ring; `DescribeExitCode` translates 1/2/0xC0000135/0xC0000142; `FailureSummary()` feeds the Failed screen + log; `NeedsRespawn` for retry. mpv version now logged at IPC hello.
+2. **4K runway**: `--demuxer-max-bytes` 230→512 MiB + 128 MiB back + `--demuxer-readahead-secs=20` (230 MiB ≈ only 76 s @25 Mbps — the Deep 45-120 s targets could never land player-side).
+3. **PlayerController.cs**: `AttachHwnd` spawns mpv on a worker thread (was a 5 s UI freeze); Respawns a dead mpv on Retry (was a dead loop through the 15 s watchdog); `OnMpvInitFailed` goes straight to Failed with the REAL reason (exit code + mpv output tail) instead of the generic attach message; watchdog message carries the failure summary too.
+4. **PlayerView.xaml(.cs) — airspace fix**: full-chrome overlay `Popup` (`AllowsTransparency`, `PlacementMode.Relative`, size-synced + nudged on window move/resize). At Loaded the chrome (InputLayer, Subs, LoadingHost, TopBar, ControlsPanel, FailedHost, UpNextHost, FloatingHint, StatusToastHost) is re-parented into it — loading/error/controls/subtitles now render ABOVE the mpv surface, before AND during playback. Popup root carries the same PreviewKeyDown/MouseMove handlers. `_attached` view guard resets on LoadingMeta/Resolving so Retry re-attaches; the false "panel attached" log now says "attach initiated (async)".
+
+**Verification loop**: push → CI compiles (no local Windows/.NET SDK this session — brace/syntax reviewed by hand) → download artifact → user runs → if mpv still dies, the Failed screen + log now NAME the exact reason (that mechanism is the permanent insurance).

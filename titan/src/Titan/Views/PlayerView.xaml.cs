@@ -266,9 +266,13 @@ public partial class PlayerView : UserControl, INavigationAware
         var handle = VideoPanel.WindowHandle;
         if (handle == IntPtr.Zero) return;
         _attached = true;
-        var ok = Invoke("AttachHwnd", handle) is not null;
-        AppLog.I("UI", ok
-            ? "mpv panel attached to controller"
+        // v1.2.0: AttachHwnd spawns mpv ASYNC (worker thread) — "is not null"
+        // only means the call was ACCEPTED; the old log line claimed a false
+        // success seconds before mpv's death (the misleading "panel attached"
+        // line in the v1.1.0 incident log).
+        var started = Invoke("AttachHwnd", handle) is not null;
+        AppLog.I("UI", started
+            ? "mpv attach initiated (async — result surfaces via phase changes)"
             : "AttachHwnd not present on PlayerController — relying on controller-side attach");
     }
 
@@ -364,6 +368,10 @@ public partial class PlayerView : UserControl, INavigationAware
         {
             case "LoadingMeta":
             case "Resolving":
+                // A fresh pipeline (first play, Retry, provider rotation): the
+                // view-side attach guard must release so the panel re-attaches —
+                // after a spawn-time mpv death Retry previously dead-looped.
+                _attached = false;
                 LoadingHost.Visibility = Visibility.Visible;
                 Buffering.ShowNow();
                 FailedHost.Visibility = Visibility.Collapsed;
@@ -1484,7 +1492,82 @@ public partial class PlayerView : UserControl, INavigationAware
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        Ui.Run(() => Focus(), "player focus on load");
+        Ui.Run(() =>
+        {
+            BuildOverlayLayer();
+            Focus();
+        }, "player overlay + focus on load");
+    }
+
+    // ── v1.2.0 airspace-safe chrome (see the OverlayPopup in PlayerView.xaml) ─
+
+    private bool _overlayBuilt;
+
+    /// <summary>Re-parents the whole player chrome into the overlay Popup.
+    /// A child HWND (the mpv surface) always renders ABOVE WPF content in the
+    /// same top-level window — so the loading spinner, the failed card, the
+    /// top/bottom bars, subtitles and the toast were ALL covered by the black
+    /// mpv child window (both pre-playback and during playback): that is the
+    /// "black screen with no loading indicator / no visible error" report.
+    /// The Popup is a separate top-level layered window and sits above the
+    /// mpv surface — the same mechanism the app's flyout menus already use.</summary>
+    private void BuildOverlayLayer()
+    {
+        if (_overlayBuilt) return;
+        _overlayBuilt = true;
+        try
+        {
+            // Order = the original RootGrid stacking order: InputLayer (the
+            // full-bleed hit-test floor) first, chrome above it.
+            var chrome = new UIElement[]
+            {
+                InputLayer, Subs, LoadingHost, TopBar, ControlsPanel,
+                FailedHost, UpNextHost, FloatingHint, StatusToastHost,
+            };
+            foreach (var el in chrome) RootGrid.Children.Remove(el);
+            foreach (var el in chrome) OverlayRoot.Children.Add(el);
+
+            OverlayPopup.PlacementTarget = RootGrid;
+            OverlayPopup.Placement = PlacementMode.Relative; // target top-left + offsets
+            OverlayPopup.HorizontalOffset = 0;
+            OverlayPopup.VerticalOffset = 0;
+            SyncOverlaySize();
+            RootGrid.SizeChanged += (_, _) => SyncOverlaySize();
+            // Classic WPF quirk: an open Popup does not follow its target when
+            // the window is moved/resized — a tiny offset round-trip forces a
+            // reposition.
+            var win = Window.GetWindow(this);
+            if (win != null)
+            {
+                win.LocationChanged += (_, _) => NudgeOverlay();
+                win.SizeChanged += (_, _) => NudgeOverlay();
+            }
+            OverlayPopup.IsOpen = true;
+            AppLog.I("UI", "player overlay layer active — chrome renders above the mpv surface (airspace fix)");
+        }
+        catch (Exception ex)
+        {
+            AppLog.E("UI", "overlay layer build failed", ex);
+        }
+    }
+
+    private void SyncOverlaySize()
+    {
+        // Popup children are not auto-constrained by the placement target —
+        // carry the size explicitly.
+        if (RootGrid.ActualWidth > 0) OverlayRoot.Width = RootGrid.ActualWidth;
+        if (RootGrid.ActualHeight > 0) OverlayRoot.Height = RootGrid.ActualHeight;
+        NudgeOverlay();
+    }
+
+    private void NudgeOverlay()
+    {
+        try
+        {
+            OverlayPopup.HorizontalOffset += 0.01;
+            OverlayPopup.HorizontalOffset -= 0.01;
+        }
+        catch { }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -1504,6 +1587,7 @@ public partial class PlayerView : UserControl, INavigationAware
             var view = Current;
             if (view is null) return;
             view.StopTimers();
+            try { view.OverlayPopup.IsOpen = false; } catch { }
             var ctrl = view._ctrl;
             if (ctrl is not null && !view._syncTorn)
             {
@@ -1537,6 +1621,7 @@ public partial class PlayerView : UserControl, INavigationAware
         if (_torn) return;
         _torn = true;
         StopTimers();
+        try { OverlayPopup.IsOpen = false; } catch { }
 
         if (Current == this) Current = null;
 

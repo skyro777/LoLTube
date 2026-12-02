@@ -174,5 +174,21 @@
                            VerticalAlignment="Center"/>
             </StackPanel>
         </Border>
+
+        <!-- v1.2.0 AIRSPACE FIX — the full-chrome overlay layer.
+             A child HWND (the mpv surface below) ALWAYS renders above WPF
+             content in the same top-level window: every overlay that used to
+             live in RootGrid was covered by the black mpv child — that is the
+             "black screen with no loading indicator / no error card" report.
+             A Popup is a top-level layered window and renders ABOVE the mpv
+             child. The chrome elements (input layer, subs, loading, bars,
+             failed card, toast…) are re-parented into this popup at Loaded
+             time (PlayerView.xaml.cs) so all existing x:Name wiring and
+             handlers keep working. The popup child carries the same
+             key/mouse handlers so input works no matter where focus sits. -->
+        <Popup x:Name="OverlayPopup" AllowsTransparency="True" StaysOpen="True" IsOpen="False">
+            <Grid x:Name="OverlayRoot" Background="{x:Null}"
+                  PreviewKeyDown="OnRootKeyDown" MouseMove="OnRootMouseMove"/>
+        </Popup>
     </Grid>
 </UserControl>

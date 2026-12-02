@@ -58,6 +58,28 @@ public sealed class MpvHost : IDisposable
     private volatile bool _eofSignaled;     // eof-reached raised once per file
     private volatile bool _disposing;
 
+    // v1.2.0 diagnostics — the v1.1.0 black screen died SILENTLY (exit code 1,
+    // zero output captured) because "--no-terminal" was passed and neither
+    // stdout nor stderr was redirected. mpv writes its terminal log INCLUDING
+    // fatal option-parser errors to stdout (common/msg.c term_msg_fp), so both
+    // streams are now captured into a ring buffer and the tail is logged and
+    // surfaced on any spawn-time death. Never again an invisible exit code.
+    private readonly Queue<string> _outTail = new();
+    private const int TailCap = 400;
+    private int _exitCode;
+    private bool _exitCodeSet;
+
+    // v1.2.0 diagnostics — the v1.1.0 black screen died SILENTLY (exit code 1,
+    // no output captured) because "--no-terminal" was passed and neither stdout
+    // nor stderr was redirected. mpv writes its terminal log INCLUDING fatal
+    // option-parser errors to stdout (common/msg.c: term_msg_fp), so both streams
+    // are now captured into a ring buffer and the tail is logged/shown on any
+    // spawn-time death. Never again an invisible exit code.
+    private readonly Queue<string> _outTail = new();
+    private const int TailCap = 400;
+    private int _exitCode;
+    private bool _exitCodeSet;
+
     public bool IsRunning
     {
         get
@@ -124,11 +146,29 @@ public sealed class MpvHost : IDisposable
         AttachedHwnd = hwnd;
         _pipeName = "titanmpv-" + Guid.NewGuid().ToString("N");
 
+        // mpv's own verbose log — belt-and-suspenders next to the stdout ring
+        // (works even if a future build stops writing fatal errors to stdout).
+        // Stale files (>2 days) are purged on every spawn.
+        var diagPath = "";
+        try
+        {
+            var diagDir = Path.Combine(Path.GetTempPath(), "Titan", "mpv-diag");
+            Directory.CreateDirectory(diagDir);
+            PurgeStaleDiagLogs(diagDir);
+            diagPath = Path.Combine(diagDir, $"mpv-{_pipeName}.log");
+        }
+        catch { /* cosmetic — the stdout ring still covers us */ }
+        if (diagPath.Length > 0) AppLog.I(Tag, "mpv diag log: " + diagPath);
+
         var psi = new ProcessStartInfo
         {
             FileName = exe,
             UseShellExecute = false,
             CreateNoWindow = true,
+            // v1.2.0: capture BOTH streams (mpv logs to stdout, OS/loader errors
+            // to stderr). Without this a spawn-time death was a bare "code 1".
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         foreach (var arg in new[]
         {
@@ -138,27 +178,51 @@ public sealed class MpvHost : IDisposable
                     "--no-border",
                     "--keepaspect=yes",
                     "--hwdec=auto",
-                    "--vo=gpu-next",
+                    "--vo=gpu-next,gpu",   // gpu-next first, classic gpu as exotic-GPU fallback
                     // Render via Direct3D 11 — universally present on Win10/11.
-                    // Never ask for Vulkan: some GPU drivers don't ship the Vulkan
-                    // runtime (vulkan-1.dll), and mpv.exe links the loader, so a
-                    // Vulkan-default launch can die before the IPC pipe exists.
+                    // Never ask for Vulkan: some GPU drivers don't ship the
+                    // Vulkan runtime (vulkan-1.dll); with d3d11 pinned the
+                    // Vulkan loader is never even touched.
                     "--gpu-api=d3d11",
                     "--force-window=no",
                     "--no-osc",
-                    "--no-input-default",
-                    "--no-terminal",
+                    "--no-config",                  // a user mpv.conf can't sabotage the host
+                    // ── THE v1.2.0 ROOT-CAUSE FIX ──────────────────────────────
+                    // v1.1.0 passed "--no-input-default", which is NOT an mpv
+                    // option (the real one is "--input-default-bindings"); mpv's
+                    // CLI parser does EXACT-name matching, an unknown option is a
+                    // FATAL error → exit code 1 BEFORE the IPC pipe exists → the
+                    // click-play black screen. "--no-terminal" was equally guilty:
+                    // it "completely silences any message output" — which is why
+                    // the fatal line naming the bad option never reached anyone.
+                    "--no-input-default-bindings",
+                    // Input ownership: the WPF host owns ALL keyboard/mouse input.
+                    "--input-vo-keyboard=no",
+                    "--no-input-cursor",
+                    "--input-media-keys=no",
+                    "--input-builtin-bindings=no",
+                    "--input-builtin-dragging=no",
+                    "--input-builtin-drag-and-drop=no",
+                    "--media-controls=no",           // no Windows SMTC session registration
+                    "--cursor-autohide=no",
+                    "--no-msg-color",                // clean stdout for the capture ring
+                    "--msg-level=all=error",          // quiet in success, errors still print
                     "--network-timeout=90",
-                    "--demuxer-max-bytes=241172480",
+                    // 512 MiB forward + 128 MiB back: at 4K (~25 Mbps) the old
+                    // 230 MiB cap was only ~76 s of runway — the Deep profile's
+                    // 45–120 s targets could never actually land at the player side.
+                    "--demuxer-max-bytes=536870912",
+                    "--demuxer-max-back-bytes=134217728",
+                    "--demuxer-readahead-secs=20",
                     "--cache=yes",
                     "--cache-secs=120",
-                    "--prefetch-playlist=yes",
-                    "--no-sub",
-                    "--no-audio-display",
+                    "--sid=no",                      // canonical no-subtitle-autoselect (was --no-sub)
+                    "--audio-display=no",            // canonical (was --no-audio-display)
                 })
         {
             psi.ArgumentList.Add(arg);
         }
+        if (diagPath.Length > 0) psi.ArgumentList.Add($"--log-file={diagPath}");
 
         try
         {
@@ -172,6 +236,12 @@ public sealed class MpvHost : IDisposable
             _proc.EnableRaisingEvents = true;
             _proc.Exited += OnProcessExited;
             AssignToKillOnExitJob(_proc);
+            // Drain both redirected streams asynchronously BEFORE any wait —
+            // synchronous sequential reads on two pipes = the classic deadlock.
+            _proc.OutputDataReceived += (_, e) => AppendOutputLine(e.Data);
+            _proc.ErrorDataReceived += (_, e) => AppendOutputLine(e.Data);
+            _proc.BeginOutputReadLine();
+            _proc.BeginErrorReadLine();
         }
         catch (Exception ex)
         {
@@ -192,7 +262,15 @@ public sealed class MpvHost : IDisposable
                 // the cause next time: a DLL/loader error kills the process (and
                 // pops a system dialog) before the pipe is ever created.
                 if (_proc is { HasExited: true })
-                    AppLog.E(Tag, $"mpv exited during init (code {_proc.ExitCode}) — broken mpv folder or missing DLL dependency (e.g. vulkan-1.dll)");
+                {
+                    var code = _proc.ExitCode;
+                    // Exit 1 = mpv itself rejected its command line/config (e.g.
+                    // an unknown option); 0xC0000135 = a DLL the loader couldn't
+                    // find. mpv's own output (captured since v1.2.0) names the
+                    // exact offender — this line is what ended the 3-round
+                    // blind-debugging era.
+                    AppLog.E(Tag, $"mpv exited during init (code {code}: {DescribeExitCode(code)}) — mpv output: {OutputTailText()}");
+                }
                 else
                     AppLog.E(Tag, "mpv alive but pipe never appeared — blocked by a system error dialog or hung at init");
             }
@@ -214,7 +292,16 @@ public sealed class MpvHost : IDisposable
             Post(() => InitFailed?.Invoke());
             return false;
         }
-        AppLog.I(Tag, "mpv IPC ready");
+        var helloVersion = "";
+        try
+        {
+            if (hello.Value.TryGetProperty("data", out var hv) && hv.ValueKind == JsonValueKind.String)
+                helloVersion = hv.GetString() ?? "";
+        }
+        catch { }
+        AppLog.I(Tag, helloVersion.Length > 0
+            ? $"mpv IPC ready — {helloVersion}"
+            : "mpv IPC ready");
 
         foreach (var (id, prop) in Observations)
         {
@@ -336,6 +423,8 @@ public sealed class MpvHost : IDisposable
         _dead = false;
         _endedPosted = false;
         _eofSignaled = false;
+        _exitCodeSet = false;
+        lock (_outTail) _outTail.Clear();
         AppLog.I(Tag, "mpv host reset for respawn");
     }
 
@@ -545,8 +634,98 @@ public sealed class MpvHost : IDisposable
 
     private void OnProcessExited(object? sender, EventArgs e)
     {
+        // Parameterless WaitForExit once from the Exited handler (the
+        // MS-documented pattern) flushes the async Output/Error callbacks so
+        // the final lines are not lost when the process dies fast.
+        try { _proc?.WaitForExit(); } catch { }
+        try
+        {
+            if (_proc is { } p) { _exitCode = p.ExitCode; _exitCodeSet = true; }
+        }
+        catch { }
+        if (!_disposing && !_endedPosted)
+        {
+            var code = _exitCodeSet ? $"{_exitCode} ({DescribeExitCode(_exitCode)})" : "unknown";
+            AppLog.E(Tag, $"mpv process exited unexpectedly (code {code}) — mpv output: {OutputTailText()}");
+        }
         MarkDead();
         RaiseEnded();
+    }
+
+    // ── v1.2.0 spawn diagnostics (the invisible exit-code-1 era ends here) ──
+
+    /// <summary>True when a dead process handle is still held: Attach refuses a
+    /// second call while _proc is non-null, so a Retry after a spawn-time death
+    /// must Respawn first (previously Retry dead-looped through the watchdog).</summary>
+    public bool NeedsRespawn => _proc != null && !IsRunning;
+
+    private void AppendOutputLine(string? line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+        lock (_outTail)
+        {
+            _outTail.Enqueue(line);
+            while (_outTail.Count > TailCap) _outTail.Dequeue();
+        }
+    }
+
+    /// <summary>Last N lines of mpv's own output (stdout + stderr interleaved).</summary>
+    private string OutputTailText(int maxLines = 12)
+    {
+        lock (_outTail)
+        {
+            if (_outTail.Count == 0) return "";
+            var skip = Math.Max(0, _outTail.Count - maxLines);
+            return string.Join(" | ", _outTail.Skip(skip));
+        }
+    }
+
+    private static string DescribeExitCode(int code) => code switch
+    {
+        1 => "mpv rejected its command line/config (bad or unknown option)",
+        2 => "mpv could not play the given file",
+        unchecked((int)0xC0000135) => "a required DLL was not found (loader)",
+        unchecked((int)0xC0000142) => "DLL initialization failed",
+        _ => "unspecified mpv failure",
+    };
+
+    /// <summary>Human-readable one-liner for the last spawn/init failure:
+    /// translated exit code + the tail of mpv's own output (which contains the
+    /// literal fatal line, e.g. the offending option name). Shown on the Failed
+    /// screen so the user sees WHY playback died, not just that it did.</summary>
+    public string FailureSummary()
+    {
+        try
+        {
+            if (!_exitCodeSet && _proc is { HasExited: true })
+            {
+                _exitCode = _proc.ExitCode;
+                _exitCodeSet = true;
+            }
+        }
+        catch { }
+        var tail = OutputTailText();
+        var sb = new StringBuilder();
+        if (_exitCodeSet)
+            sb.Append("mpv exited with code ").Append(_exitCode)
+              .Append(" (").Append(DescribeExitCode(_exitCode)).Append(')');
+        else
+            sb.Append("mpv never created its control pipe within the timeout");
+        if (tail.Length > 0) sb.Append(" — mpv output: ").Append(tail);
+        return sb.ToString();
+    }
+
+    private static void PurgeStaleDiagLogs(string dir)
+    {
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddDays(-2);
+            foreach (var f in Directory.EnumerateFiles(dir, "*.log"))
+            {
+                try { if (File.GetLastWriteTimeUtc(f) < cutoff) File.Delete(f); } catch { }
+            }
+        }
+        catch { }
     }
 
     private void RaiseEnded()
