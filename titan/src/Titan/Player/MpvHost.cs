@@ -69,17 +69,6 @@ public sealed class MpvHost : IDisposable
     private int _exitCode;
     private bool _exitCodeSet;
 
-    // v1.2.0 diagnostics — the v1.1.0 black screen died SILENTLY (exit code 1,
-    // no output captured) because "--no-terminal" was passed and neither stdout
-    // nor stderr was redirected. mpv writes its terminal log INCLUDING fatal
-    // option-parser errors to stdout (common/msg.c: term_msg_fp), so both streams
-    // are now captured into a ring buffer and the tail is logged/shown on any
-    // spawn-time death. Never again an invisible exit code.
-    private readonly Queue<string> _outTail = new();
-    private const int TailCap = 400;
-    private int _exitCode;
-    private bool _exitCodeSet;
-
     public bool IsRunning
     {
         get
