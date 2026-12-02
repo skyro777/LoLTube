@@ -157,3 +157,23 @@ The user declared the Android app complete and asked for **"Titan"**, a Windows 
 3. Check build status: `curl -s -H "Authorization: Bearer $PAT" https://api.github.com/repos/skyro777/LoLTube/actions/runs?per_page=1` and fetch the run's jobs/logs if it fails.
 4. User side-loads `LoLTube-release.apk` (same signing key, installs over previous).
 5. Ask user for fresh `log.txt` in repo root when debugging playback (delete after use; don't commit it).
+
+---
+
+## v1.1.0 — the vulkan-1.dll black screen + the immersive/detail round (latest session)
+
+**User field report #2 (log.txt, committed to repo)**: black screen on play → "mpv.exe - System Error: The code execution cannot proceed because vulkan-1.dll was not found" + "I feel like Titan isn't detailed — no immersive animations when clicking things". Plan (user's sketch): parallel-agent audits of Titan + Android-parity check, then a web-research wave, then fixes.
+
+**Root cause (log-verified, line 23:12:27→23:12:32)**: mpv spawned (pid 8380) → "IPC pipe connect failed within 5 s" → "mpv init failed". The zhongfly mpv build links `vulkan-1.dll`; the user's GPU driver doesn't ship the Vulkan runtime → process dies at load (system error dialog) → pipe never exists → recovery ladder can never succeed.
+
+**v1.1.0 fixes — committed ad8192d, full changelog `docs/titan-v1.1.0-immersive-pass.md`:**
+
+1. **Black screen**: workflow bundles the official Vulkan Runtime loader (vulkan-1.dll, LunarG 1.3.296.0 x64, Apache-2.0, URL pinned in `VULKAN_RT_ZIP`) into `mpv\` + license file; `MpvHost` pins `--gpu-api=d3d11` (never needs Vulkan ICDs on Win10/11); pinpoint spawn-failure diagnostics (process exited vs hung-behind-dialog). 
+2. **Immersive pass** (audit agent 2-a's top-20 list, ~18 implemented): new `UI/Fx.cs` (Press squash+BackEase spring, HoverScale, PanelIn, Stagger, ColorTo) + Theme.xaml template upgrades (GradientButton/Ghost/IconButton/TabPill/OptionRow get press scale + BackEase exits; slider FocusRing animates); PosterCard press; continue-card hover/press/glow; episode-row hover tint+accent bar+thumb scale; genre/season chip hover/press+animated selection color; **sliding tab indicator** (HomeView.xaml Grid + TranslatePoint); **directional navigation crossfade** (Navigation.cs rewritten, host is a Grid, out+in animates, cached-Home-safe); flyout float-in; seek thumb fade+grow; failed/up-next rise-in; hero text crossfade + dot hover grow; grid/search cascades; ToggleSwitch two-layer crossfade + squash; description animated expand; settings scroll-preserving rebuild + "Freed X MB".
+3. **Playback hardening** (audit agent 2-b's critical findings): mpv respawn (`MpvHost.Respawn` + FullRebuild re-Attach), ladder terminal → `Phase=Failed`, Job Object `KILL_ON_JOB_CLOSE` (no orphaned mpv.exe on crash), OpenInWebView stops native playback (no double audio), StreamProxy per-request linked CTS (no mid-body keep-alive cancels), `MpvHost.Duration` event wired, EnsureAttachedAsync 15s bound, WebView fallback single-instance + `Close()` (browser-leak fix) + ProcessFailed logging, sync `PlayerView.TeardownNow()` on App.Exit.
+4. **Android parity** (audit agent 2-c): in-player status toast (mid-playback messages were invisible), **Audio track menu** (mpv track-list/aid; new AudioButton), **"From this stream" embedded subs** (sid, mpv-side rendering; overlay steps aside), Stats +video-size/bitrate/drops/stream-kind, sub-sync steps ±5…±0.1s, Subs/Sync/Audio live-state labels, episode air date + 2-line overview, flyout-safe auto-hide.
+5. **UiScale**: 1080p tier 115%→**125%**, 1440p+→130% (the "text too small" report). Version 1.1.0.
+
+**Compile-safety**: no local Windows; a full review subagent over the staged diff found exactly one blocker (`_statBitrate` undeclared) — fixed pre-push; all files brace/paren balanced, XAML parses. **CI: push ad8192d triggered `Build Titan (Windows)` — watch its conclusion before shipping.**
+
+**Sandbox notes (keep carrying forward)**: the clone at /home/z/loltube-src is depth-1 with the PAT; commit+push early (done: 42981a6 vulkan-only first, then ad8192d full). Local compile via `/home/z/.dotnet` + EnableWindowsTargeting was used in earlier sessions — NOT available this session (no .NET SDK in this sandbox image; relied on the review-agent pass instead).
