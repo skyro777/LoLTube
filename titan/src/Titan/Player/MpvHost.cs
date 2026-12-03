@@ -116,6 +116,24 @@ public sealed class MpvHost : IDisposable
     public event Action<double>? DemuxerTime;
     public event Action<bool>? PausedForCache;
     public event Action<Exception>? ErrorObserved;
+    /// <summary>mpv "start-file" — the playlist entry began OPENING (arrives
+    /// immediately after the loadfile ACK; before file-loaded). Liveness.</summary>
+    public event Action? FileStarted;
+    /// <summary>mpv "file-loaded" — the demuxer OPEN completed (playback is
+    /// initializing: first frame, A/V init, playback-restart soon after). The
+    /// single most important lifecycle event for the controller's arming.</summary>
+    public event Action? FileLoaded;
+    /// <summary>mpv "end-file" with its reason (eof|stop|quit|redirect|error)
+    /// and file_error text (when reason==error). With --idle=yes mpv then goes
+    /// idle: ALIVE, IPC-responsive, but 100% silent forever — without this
+    /// event the controller can never tell a dead open from a live one (the
+    /// v1.3.1 eternal-black-screen wedge).</summary>
+    public event Action<string, string>? FileEnded;
+    /// <summary>mpv "idle" — idle mode entered (post end-file with --idle=yes).</summary>
+    public event Action? IdleEntered;
+    /// <summary>mpv "playback-restart" — playback actually (re)started after
+    /// a seek/cache-resume — the true "playing now" signal.</summary>
+    public event Action? PlaybackRestarted;
     /// <summary>mpv track-list changed (file loaded / track switched) — audio + sub menus.</summary>
     public event Action<IReadOnlyList<MpvTrack>>? TrackListChanged;
     /// <summary>VO + decoder dropped-frame counters (stats panel).</summary>
@@ -198,15 +216,23 @@ public sealed class MpvHost : IDisposable
                     "--no-border",
                     "--keepaspect=yes",
                     "--hwdec=auto-safe",           // safe interop paths only (auto = driver-buggy copy modes allowed)
-                    // classic gpu VO first: the most battle-tested --wid embedding
-                    // path; gpu-next (newer, heavier init) as the fallback.
-                    "--vo=gpu,gpu-next",
+                    // v1.4.0: the comma list is a TRY-ORDER — "gpu,gpu-next"
+                    // silently ran classic gpu every time (gpu-next only became
+                    // a fallback if gpu FAILED at init). Intended order fixed:
+                    // gpu-next first (the maintained, resize-robust VO), classic
+                    // gpu as the safety net.
+                    "--vo=gpu-next,gpu",
                     // Render via Direct3D 11 — universally present on Win10/11.
                     // Never ask for Vulkan: some GPU drivers don't ship the
                     // Vulkan runtime (vulkan-1.dll); with d3d11 pinned the
                     // Vulkan loader is never even touched.
                     "--gpu-api=d3d11",
-                    "--force-window=no",
+                    // v1.4.0: VO exists from t=0 and paints the --wid surface even
+                    // before the first file opens (force-window=no + idle left a
+                    // zero-size/absent VO surface until a video track initialized —
+                    // a black HWND whose swapchain was never created). "immediate"
+                    // initializes the VO at spawn using our --wid child HWND.
+                    "--force-window=immediate",
                     "--no-osc",
                     "--no-config",                  // a user mpv.conf can't sabotage the host
                     // ── THE v1.2.0 ROOT-CAUSE FIX ──────────────────────────────
@@ -235,9 +261,25 @@ public sealed class MpvHost : IDisposable
                     // 45–120 s targets could never actually land at the player side.
                     "--demuxer-max-bytes=536870912",
                     "--demuxer-max-back-bytes=134217728",
-                    "--demuxer-readahead-secs=20",
+                    // (--demuxer-readahead-secs REMOVED v1.4.0: with --cache=yes
+                    // the manual states cache-secs silently max()s it — readahead
+                    // 20 vs cache-secs 120 → effective 120; it was dead weight.)
                     "--cache=yes",
                     "--cache-secs=120",
+                    // v1.4.0 slow-line smoothing (manual-recommended set):
+                    //  - pause-for-cache BEFORE first playback until enough of the
+                    //    4K stream is buffered (no start→instant-rebuffer stutter),
+                    //    and wait 10 s once buffered before resuming;
+                    //  - hysteresis: buffer up to the 120 s limit ONCE, then don't
+                    //    re-enter prefetch until 10 s remain (bursty, gentler
+                    //    segment pressure on the loopback proxy);
+                    //  - graceful demuxer termination (2 s) instead of instantly
+                    //    force-closing sockets mid-transfer on re-opens — fewer
+                    //    spurious "connection aborted" storms hitting the proxy.
+                    "--cache-pause-initial=yes",
+                    "--cache-pause-wait=10",
+                    "--demuxer-hysteresis-secs=10",
+                    "--demuxer-termination-timeout=2",
                     "--sid=no",                      // canonical no-subtitle-autoselect (was --no-sub)
                     "--audio-display=no",            // canonical (was --no-audio-display)
                 })
@@ -355,11 +397,49 @@ public sealed class MpvHost : IDisposable
             ? $"mpv IPC ready — {helloVersion}"
             : "mpv IPC ready");
 
-        foreach (var (id, prop) in Observations)
-        {
-            _ = CommandAsync(CommandTimeoutMs, "observe_property", id, prop);
-        }
+        // v1.4.0 — VERIFIED observation registration, run in the BACKGROUND so
+        // the attach returns immediately (review: inline, the worst case was
+        // 16 obs × 2 attempts × 3 s = 96 s — a wedged pipe would blow the
+        // controller's 15 s attach bound and flash a false Failed screen).
+        // The old fire-and-forget `_ = CommandAsync(...)` never checked replies:
+        // any observe that timed out was lost FOREVER (no retry, no error) — a
+        // "deaf" half-observed player that would then wedge the controller.
+        // mpv.net checks the synchronous return of every observe call for
+        // exactly this reason. Each registration is now awaited, retried once,
+        // and logged loudly if mpv did not confirm it. mpv pushes the current
+        // value of every property at registration time, so registering during
+        // an in-flight open is safe (values arrive with the next event pass).
+        _ = RegisterObservationsAsync();
         return true;
+    }
+
+    private async Task RegisterObservationsAsync()
+    {
+        try
+        {
+            var unconfirmed = 0;
+            foreach (var (id, prop) in Observations)
+            {
+                var ok = false;
+                for (var attempt = 0; attempt < 2 && !ok && !_dead && IsRunning; attempt++)
+                {
+                    var reply = await CommandAsync(CommandTimeoutMs, "observe_property", id, prop).ConfigureAwait(false);
+                    ok = reply != null;   // reply text is logged by CommandAsync on failure
+                }
+                if (!ok)
+                {
+                    unconfirmed++;
+                    AppLog.E(Tag, $"observe_property '{prop}' (id {id}) NOT confirmed — property events may never arrive");
+                }
+            }
+            if (unconfirmed > 0)
+                AppLog.E(Tag, $"{unconfirmed} of {Observations.Length} observations unconfirmed — the player may be partially deaf (watchdog may act on missing events)");
+        }
+        catch (Exception ex)
+        {
+            // fire-and-forget task — never leak an unobserved exception
+            AppLog.E(Tag, "observation registration failed: " + ex.Message);
+        }
     }
 
     /// <summary>mpv.exe path: {AppContext.BaseDirectory}/mpv/mpv.exe, then ./mpv/mpv.exe.</summary>
@@ -697,11 +777,46 @@ public sealed class MpvHost : IDisposable
                 break;
             case "file-loaded":
                 _eofSignaled = false;
+                // v1.4.0: this is THE demuxer-open-complete signal — surface it
+                // (the controller arms its watchdogs and polls duration from
+                // here). Previously it was swallowed, so "open still in
+                // progress" vs "open failed and mpv went idle" were both just
+                // silence to the controller.
+                Post(() => FileLoaded?.Invoke());
+                break;
+            case "start-file":
+                Post(() => FileStarted?.Invoke());
+                break;
+            case "end-file":
+            {
+                // {"event":"end-file","reason":"eof|stop|quit|redirect|error",
+                //  "file_error":"..." (reason==error only)}
+                var reason = Str(root, "reason");
+                var fileError = Str(root, "file_error");
+                Post(() => FileEnded?.Invoke(reason, fileError));
+                break;
+            }
+            case "idle":
+                Post(() => IdleEntered?.Invoke());
+                break;
+            case "playback-restart":
+                Post(() => PlaybackRestarted?.Invoke());
                 break;
             case "shutdown":
                 RaiseEnded();
                 break;
         }
+    }
+
+    private static string Str(JsonElement root, string name)
+    {
+        try
+        {
+            if (root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String)
+                return el.GetString() ?? "";
+        }
+        catch { }
+        return "";
     }
 
     private void OnProcessExited(object? sender, EventArgs e)
@@ -819,8 +934,11 @@ public sealed class MpvHost : IDisposable
     /// file is ALWAYS verbose (its level floor is -v -v; --msg-level cannot
     /// lower it), so this is the ground truth for spawn/init deaths — the
     /// terminal capture stays empty in the exactly-failure-class-because of
-    /// --msg-level=all=error (and mpv.exe being GUI-subsystem).</summary>
-    private string DiagTailText(int maxLines = 15)
+    /// --msg-level=all=error (and mpv.exe being GUI-subsystem).
+    /// v1.4.0: made public — the controller now tails this on live-wedge
+    /// diagnostics (a silent-but-alive mpv's internal log names the stall).
+    /// Thread-safe: reads a per-spawn immutable file path.</summary>
+    public string DiagTailText(int maxLines = 15)
     {
         if (_diagPath.Length == 0) return "";
         try

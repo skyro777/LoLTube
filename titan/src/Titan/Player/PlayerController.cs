@@ -66,6 +66,13 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     private const int StallStage2Ms = 15_000;     // stage 2 → provider switch
     private const int IdleWedgeMs = 10_000;       // wedged loader (no events at all)
     private const int IdleRebuildMax = 2;
+    // v1.4.0: mpv's initial open (loadfile ACK → file-loaded) is legitimately
+    // SILENT — every observed property stays "unavailable" until the demuxer
+    // exists, so no property-change can arrive during it (mpv source: the
+    // properties are gated on playback_initialized / demuxer != NULL). The old
+    // guard fired 10 s after the ACK and tore down HEALTHY opens.
+    private const int OpenWedgeMs = 45_000;       // pre-file-loaded backstop (stuck open)
+    private const int PostOpenEscalateMs = 30_000; // after rebuild budget: idle → source switch
     private const int CleanResetMs = 20_000;      // 20 s clean → recovery ladder re-arms
     private const int RebufferWindowMs = 60_000;
     private const int RebufferCap = 4;            // 4/min → session 1080 cap
@@ -211,6 +218,21 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     private double _lastTimePos;
     private long _lastTimePosChangeMs;
 
+    // v1.4.0 open-lifecycle bookkeeping
+    private bool _fileLoadedSeen;      // file-loaded arrived for the CURRENT load attempt
+    private long _loadSentMs;          // when the current loadfile was accepted (TickCount64)
+    private bool _rebuildInFlight;     // mutual exclusion: FullRebuild/reprepare vs watchdogs
+    private long _idleBudgetSpentMs;   // when the rebuild budget was logged (escalation timer)
+    // v1.4.0 review pass one-shot/epoch guards: mpv fires BOTH eof-reached AND
+    // end-file{eof} at a natural EOF, and BOTH end-file{error} AND idle on a
+    // failed open — each path must be taken once per load attempt, and
+    // end-file{error} must be bound to a start-file of the SAME attempt (a
+    // source switch aborts the old stream and its death must never be blamed
+    // on the new one).
+    private bool _endedForAttempt;      // OnMpvEnded already ran for this attempt
+    private bool _fileEndedSeen;        // end-file arrived for this attempt (any reason)
+    private bool _fileStartSeen;       // start-file of the CURRENT attempt arrived
+
     // subtitles
     private List<SiteSubtitle> _siteSubs = new();
     private List<WyzieTrack> _providerListing = new();
@@ -260,6 +282,12 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         _mpv.FrameDrop += OnMpvFrameDrop;
         _mpv.VideoParamsChanged += OnMpvVideoParams;
         _mpv.VideoBitrate += OnMpvVideoBitrate;
+        // v1.4.0 open-lifecycle events — the deaf-mpv fix
+        _mpv.FileStarted += OnMpvFileStarted;
+        _mpv.FileLoaded += OnMpvFileLoaded;
+        _mpv.FileEnded += OnMpvFileEnded;
+        _mpv.IdleEntered += OnMpvIdle;
+        _mpv.PlaybackRestarted += OnMpvPlaybackRestarted;
         _proxy.BandwidthMeasured += OnBandwidthMeasured;
 
         AppLog.I("Player", "controller created (phase Idle)");
@@ -776,8 +804,8 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         StatusText = "Starting playback…";
         RaiseChanged();
         var startAt = startAtOverrideSec ?? ResolveStartAtSec(req);
-        await EnsureAttachedAsync();
-        if (gen != _playGen) return;
+        if (!await EnsureAttachedAsync().ConfigureAwait(true) || gen != _playGen) return;
+        if (Phase == PlayerPhase.Failed) return;   // v1.4.0 review: attach failed — stop arming
 
         if (reusePlayer && _proxyStarted) _proxy.StopStream();
         string localUrl;
@@ -811,6 +839,15 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         _lastTimePosChangeMs = NowMs();
         _lastMpvEventMs = NowMs();
         _stalledNow = false;
+        _fileLoadedSeen = false;          // v1.4.0: a new open attempt begins
+        _loadSentMs = NowMs();
+        _endedForAttempt = false;
+        _fileEndedSeen = false;
+        _fileStartSeen = false;
+        _idleRebuilds = 0;
+        _idleBudgetLogged = false;
+        _idleBudgetSpentMs = 0;
+        _rebuildInFlight = false;
         ApplyQualityToProxy();
 
         var ok = false;
@@ -1084,6 +1121,8 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     {
         _lastMpvEventMs = NowMs();
         if (Phase != PlayerPhase.Ready) return;
+        if (_endedForAttempt) return;   // v1.4.0 review: eof-reached AND end-file{eof} BOTH fire — one shot per attempt
+        _endedForAttempt = true;
         SaveProgressNow();
         var remaining = DurationSec > 0 ? DurationSec - PositionSec : 0;
         if (DurationSec > 0 && remaining > 3)
@@ -1095,6 +1134,126 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         }
         var next = NextFromEpisodes();
         if (_autoNextTarget == null && next != null) ArmAutoNext(next);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v1.4.0 — the mpv OPEN lifecycle handlers (the deaf-mpv fix).
+    // mpv's event sequence per load attempt: loadfile ACK → start-file →
+    // (SILENCE while the demuxer opens — no observed property can change in
+    // this window, mpv source gates them on playback_initialized) →
+    // file-loaded → property-changes flow → playback-restart. On an open
+    // FAILURE: start-file → end-file{reason:"error", file_error:…} → idle,
+    // then mpv (--idle=yes) is ALIVE but 100% silent forever. v1.3.1 handled
+    // NONE of these, so both “opening slowly” and “open failed, now idle”
+    // looked identical to the controller — the wedge guard rebuilt twice,
+    // self-aborted the proxy's in-flight serves, then dead-ended forever on
+    // a black screen (the reported v1.3.1 session).
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private void OnMpvFileStarted()
+    {
+        // liveness heartbeat during the silent open window
+        _lastMpvEventMs = NowMs();
+        _fileStartSeen = true;          // v1.4.0 review: binds end-file to THIS attempt
+        AppLog.I("Mpv", "mpv open started (start-file) — demuxer opening");
+    }
+
+    private void OnMpvFileLoaded()
+    {
+        _lastMpvEventMs = NowMs();
+        _fileLoadedSeen = true;
+        _endedForAttempt = false;       // v1.4.0 review: a fresh file arms a fresh EOF shot
+        AppLog.I("Mpv", "mpv file loaded — open complete, playback initializing");
+        if (Phase is PlayerPhase.Ready or PlayerPhase.Preparing)
+        {
+            // duration becomes available exactly now — poll immediately
+            // (the old +1.2 s poll raced the open and logged "property
+            // unavailable" noise for every session).
+            if (DurationSec <= 0) Fire(() => PollDurationAsync(), "duration poll (file-loaded)");
+            RaiseChanged();
+        }
+    }
+
+    private void OnMpvPlaybackRestarted()
+    {
+        _lastMpvEventMs = NowMs();
+        // the true "playing now" signal — treat as ready
+        if (!_readySinceLastResolve) MarkReady();
+        RaiseChanged();
+    }
+
+    private void OnMpvFileEnded(string reason, string fileError)
+    {
+        _lastMpvEventMs = NowMs();
+        _fileEndedSeen = true;           // v1.4.0 review: idle-after-this is expected, not a failure
+        AppLog.I("Mpv", $"end-file (reason={reason}{(fileError.Length > 0 ? ", error=" + fileError : "")})");
+        if (Phase is not (PlayerPhase.Ready or PlayerPhase.Preparing)) return;
+
+        switch (reason)
+        {
+            case "stop":
+            case "quit":
+                // our own replace (loadfile replace / stop command) or mpv
+                // exiting — RaiseEnded/shutdown covers quit; never a failure.
+                return;
+            case "redirect":
+                // v1.4.0 review: "redirect" = the entry was REPLACED by the next
+                // playlist entry (playlist expansion — e.g. a master playlist
+                // expanding to its variant). mpv immediately plays the next
+                // entry — NOT an ending of ours. Treating it as EOF would walk
+                // the recovery ladder on every playlist-style open.
+                return;
+            case "error":
+            {
+                // THE v1.3.1 black-screen root cause: mpv failed the open and
+                // went idle silently — the controller never knew and sat on a
+                // black screen forever. Route it honestly: pre-playback →
+                // recovery ladder (provider rotation); mid-playback → the
+                // early-end path.
+                // v1.4.0 review epoch guard: an end-file{error} with NO
+                // start-file for the current attempt belongs to a PREVIOUS
+                // attempt (a source switch aborted the old stream) — ignore it,
+                // never blame the new stream for the old one's death.
+                if (!_fileStartSeen)
+                {
+                    AppLog.I("Mpv", "end-file(error) without a start-file for this attempt — stale event from a replaced open, ignored");
+                    return;
+                }
+                var sawPlayback = _fileLoadedSeen && _readySinceLastResolve && PositionSec > 1;
+                if (sawPlayback)
+                {
+                    OnMpvEnded();
+                    return;
+                }
+                var detail = fileError.Length > 0 ? fileError : "mpv could not open the stream";
+                var diag = "";
+                try { diag = _mpv.DiagTailText(); } catch { }
+                AppLog.E("Mpv", $"open failed before playback — {detail}" +
+                    (diag.Length > 0 ? $" — mpv log tail: {diag}" : ""));
+                HandlePlaybackError(detail, rottenClass: true, codecClass: false);
+                return;
+            }
+            default:
+                // "eof" or unknown — the normal ending path (parity with the
+                // eof-reached property observation)
+                OnMpvEnded();
+                return;
+        }
+    }
+
+    private void OnMpvIdle()
+    {
+        _lastMpvEventMs = NowMs();
+        if (Phase != PlayerPhase.Ready) return;
+        // v1.4.0 review: idle ALWAYS follows an end-file (eof or error). Only
+        // an idle with NO end-file seen means the end-file was missed — the
+        // fallback this handler was built for.
+        if (_fileEndedSeen) return;
+        if (_fileLoadedSeen) return;   // normal idle after EOF — end-file handled it
+        // idle without EVER loading a file for this attempt: the open died
+        // silently — treat as open failure
+        AppLog.W("Mpv", "mpv entered idle without completing the open — treating as open failure");
+        HandlePlaybackError("mpv never finished opening the stream", rottenClass: true, codecClass: false);
     }
 
     /// <summary>STATE_READY equivalent: any recovery (progress or cache resume)
@@ -1193,6 +1352,7 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
 
         if (Phase == PlayerPhase.Ready)
         {
+            if (_rebuildInFlight) return;   // v1.4.0: a rebuild/reprepare owns the pipeline this tick
             var playing = !_isUserPaused && _mpv.IsRunning;
             var progressing = _lastTimePosChangeMs > 0 && now - _lastTimePosChangeMs < 1600;
             var frozen = _lastTimePosChangeMs > 0 && now - _lastTimePosChangeMs >= 1200;
@@ -1287,13 +1447,63 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>Wedged-loader guard: a player that goes silent (>10 s with no
-    /// mpv events while unpaused) or dies in Phase.Ready gets the automated
-    /// force-close + reopen — a FULL rebuild, bounded at 2 rebuilds.</summary>
+    /// <summary>Wedged-loader guard v1.4.0. Two regimes:
+    /// PRE-OPEN (no file-loaded yet): mpv is legitimately silent while the
+    /// demuxer opens — backstop at 45 s (stuck open; proxy-liveness keeps
+    /// healthy-but-slow opens alive), then ONE rebuild with an mpv log tail,
+    /// then a source switch.
+    /// POST-OPEN: the old 10 s no-events wedge (armed from file-loaded), plus
+    /// proxy client-byte liveness so "mpv is actively downloading" counts as
+    /// alive, plus mutual exclusion with rebuilds/reprepares, plus an
+    /// escalation after the 2-rebuild budget instead of the v1.3.1 dead end.
+    /// </summary>
     private void WedgedLoaderGuard(long now, bool playing)
     {
-        if (_switchingSource || _isUserPaused || Phase != PlayerPhase.Ready) return;
-        if (playing && _lastMpvEventMs > 0 && now - _lastMpvEventMs <= IdleWedgeMs && _mpv.IsRunning) return;
+        if (_switchingSource || _isUserPaused || Phase != PlayerPhase.Ready || _rebuildInFlight) return;
+
+        var proxyAlive = _proxyStarted && _proxy.ClientBytesServedWithinMs(15_000);
+
+        // ── pre-open regime ──────────────────────────────────────────────
+        if (!_fileLoadedSeen)
+        {
+            var openFor = _loadSentMs > 0 ? now - _loadSentMs : 0;
+            if (openFor <= OpenWedgeMs) return;
+            // 45 s without an open: healthy opens this slow don't exist (the
+            // proxy serves locally; the origin side is metered separately).
+            // ONE rebuild with full diagnostics, then rotate the source.
+            if (_idleRebuilds == 0)
+            {
+                _idleRebuilds++;
+                AppLog.E("Watchdog",
+                    $"no file-loaded {openFor / 1000}s after load — full rebuild with diagnostics (1/1)");
+                var diag = "";
+                try { diag = _mpv.DiagTailText(); } catch { }
+                if (diag.Length > 0) AppLog.E("Mpv", "mpv log tail (wedge): " + diag);
+                StatusText = "Reconnecting the stream…";
+                RaiseChanged();
+                Fire(() => FullRebuildAsync(capHeight: null, safeMode: false), "idle rebuild (pre-open)");
+            }
+            else
+            {
+                AppLog.E("Watchdog",
+                    $"still no file-loaded {openFor / 1000}s after a rebuild — switching source");
+                _loadSentMs = now;   // stop this guard while the switch resolves
+                if (!AutoSwitchProvider(null))
+                {
+                    // v1.4.0 review: no source left — surface the Failed screen
+                    // instead of re-arming this guard every 45 s forever.
+                    Phase = PlayerPhase.Failed;
+                    ErrorMessage = "The stream would not open and no other source is available.";
+                    RaiseChanged();
+                }
+            }
+            _lastMpvEventMs = now;   // re-arm the observation window
+            return;
+        }
+
+        // ── post-open regime (file loaded, then silence) ────────────────
+        if (playing && _mpv.IsRunning && (proxyAlive ||
+            (_lastMpvEventMs > 0 && now - _lastMpvEventMs <= IdleWedgeMs))) return;
 
         var idleFor = _lastMpvEventMs > 0 ? now - _lastMpvEventMs : 0;
         if (_idleRebuilds < IdleRebuildMax)
@@ -1301,6 +1511,9 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             _idleRebuilds++;
             AppLog.I("Watchdog",
                 $"player idle {(idleFor / 1000)}s with no events — full rebuild ({_idleRebuilds}/2)");
+            var diag = "";
+            try { diag = _mpv.DiagTailText(); } catch { }
+            if (diag.Length > 0) AppLog.W("Mpv", "mpv log tail (wedge): " + diag);
             StatusText = "Reconnecting the stream…";
             RaiseChanged();
             Fire(() => FullRebuildAsync(capHeight: null, safeMode: false), "idle rebuild");
@@ -1308,8 +1521,27 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         else if (!_idleBudgetLogged)
         {
             _idleBudgetLogged = true;
+            _idleBudgetSpentMs = now;
             AppLog.I("Watchdog",
-                $"player idle {(idleFor / 1000)}s — rebuild budget spent, letting the stall watchdog/source-switch handle it");
+                $"player idle {(idleFor / 1000)}s — rebuild budget spent");
+        }
+        else if (now - _idleBudgetSpentMs > PostOpenEscalateMs)
+        {
+            // v1.4.0: the v1.3.1 dead end (“budget spent, letting the stall
+            // watchdog/source-switch handle it”) relied on a stall watchdog
+            // that is DISARMED in a no-event wedge (EnterStall never runs
+            // without paused-for-cache events). Escalate for real.
+            AppLog.E("Watchdog",
+                $"player silent {(idleFor / 1000)}s after rebuilds — switching source");
+            _idleBudgetSpentMs = now;
+            if (!AutoSwitchProvider(null))
+            {
+                // v1.4.0 review: no source left — surface the Failed screen
+                // instead of spinning this escalation forever.
+                Phase = PlayerPhase.Failed;
+                ErrorMessage = "Playback went silent and no other source is available.";
+                RaiseChanged();
+            }
         }
         _lastMpvEventMs = now; // re-arm the observation window
     }
@@ -1461,6 +1693,14 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         try
         {
             var pos = Math.Max(0, PositionSec);
+            // v1.4.0 review: a reprepare IS a new open attempt — re-arm the
+            // open bookkeeping or the pre-open 45 s backstop keeps counting
+            // from the ORIGINAL load and tears this open down mid-flight.
+            _fileLoadedSeen = false;
+            _fileStartSeen = false;
+            _fileEndedSeen = false;
+            _endedForAttempt = false;
+            _loadSentMs = NowMs();
             await _mpv.LoadAsync(_currentLocalUrl, pos);
             await _mpv.SetPaused(false);
         }
@@ -1470,13 +1710,18 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>Watchdog reconnect with a user-visible message.</summary>
+    /// <summary>Watchdog reconnect with a user-visible message.
+    /// v1.4.0: wrapped in _rebuildInFlight — the reprepare and the idle wedge
+    /// guard used to interleave within one 400 ms tick and cancel each other's
+    /// in-flight work.</summary>
     private async Task ReprepareStreamAsync(string msg)
     {
         AppLog.I("Watchdog", msg);
         StatusText = msg;
         RaiseChanged();
-        await ReprepareAtPositionAsync();
+        _rebuildInFlight = true;
+        try { await ReprepareAtPositionAsync(); }
+        finally { _rebuildInFlight = false; }
     }
 
     /// <summary>Recovery: FULL rebuild — stop the proxy stream, re-MapUrl a
@@ -1496,6 +1741,7 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         var pos = Math.Max(0, PositionSec);
         if (capHeight is { } h)
             _sessionDecoderCap = _sessionDecoderCap is { } c ? Math.Min(c, h) : h;
+        _rebuildInFlight = true;              // v1.4.0: own the pipeline for the whole rebuild
         try
         {
             if (_proxyStarted) _proxy.StopStream();
@@ -1533,6 +1779,11 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             _lastTimePos = 0;
             _lastTimePosChangeMs = NowMs();
             _lastMpvEventMs = NowMs();
+            _fileLoadedSeen = false;           // v1.4.0: the rebuild's loadfile is a NEW open attempt
+            _fileStartSeen = false;
+            _fileEndedSeen = false;
+            _endedForAttempt = false;
+            _loadSentMs = NowMs();
             var rebuiltLoaded = await _mpv.LoadAsync(local, pos);
             if (!rebuiltLoaded)
                 AppLog.W("Recovery", "rebuild loadfile not accepted — IPC " +
@@ -1543,6 +1794,10 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         {
             AppLog.E("Recovery", "full rebuild failed", ex);
         }
+        finally
+        {
+            _rebuildInFlight = false;
+        }
     }
 
     private int AutoReconnectsWithin5Min()
@@ -1552,17 +1807,20 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         return _autoReconnectTimes.Count;
     }
 
-    /// <summary>Provider failover with no-loop memory (Kotlin autoSwitchProvider).</summary>
-    private void AutoSwitchProvider(ProviderId? next)
+    /// <summary>Provider failover with no-loop memory (Kotlin autoSwitchProvider).
+    /// v1.4.0 review: returns whether a switch actually STARTED — callers
+    /// must not assume (the old silent "holding" early-return left escalation
+    /// callers spinning forever on a black screen when no provider was left).</summary>
+    private bool AutoSwitchProvider(ProviderId? next)
     {
-        if (_switchingSource) return;
+        if (_switchingSource) return false;
         var stream = _currentStream;
-        if (stream == null) return;
+        if (stream == null) return false;
         var order = RoutingOrder().Where(p => !_failedProviders.Contains(p)).ToList();
         if (order.Count < 2)
         {
             AppLog.I("Watchdog", $"no other provider left to try ({_failedProviders.Count} failed) — holding");
-            return;
+            return false;
         }
         ProviderId target;
         if (next is { } n && order.Contains(n))
@@ -1586,9 +1844,10 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             ? order.Skip(curIdx + 1).Concat(order.Take(curIdx)).ToList()
             : order;
         if (restOrder.Count == 0) restOrder = new List<ProviderId> { target };
-        if (_currentRequest is not { } switchReq) return;
+        if (_currentRequest is not { } switchReq) return false;
         _ = StartResolveAsync(switchReq, reusePlayer: true, forceOrder: restOrder,
             startAtOverrideSec: pos);
+        return true;
     }
 
     private void StopPlayback()
@@ -1695,9 +1954,12 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
 
     private async Task PollDurationAsync()
     {
+        // v1.4.0: the immediate poll is triggered by file-loaded (duration is
+        // available exactly then); these late shots are only a fallback for
+        // a missed file-loaded event. First at +6 s (post-open), then +4 s.
         for (var i = 0; i < 2; i++)
         {
-            await Task.Delay(i == 0 ? 1200 : 4000);
+            await Task.Delay(i == 0 ? 6000 : 4000);
             if (_disposed || Phase != PlayerPhase.Ready) return;
             if (DurationSec > 0) return;
             try
@@ -1718,9 +1980,13 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task EnsureAttachedAsync()
+    /// <summary>v1.4.0 review: now returns success — the caller must not
+    /// continue arming (and overwrite Phase=Failed back to Ready) when the
+    /// attach never happened.</summary>
+    private async Task<bool> EnsureAttachedAsync()
     {
-        if (_attachedOnce) return;
+        if (_attachedOnce) return true;
+        var ok = false;
         try
         {
             // Bounded wait: if the panel never attaches (construction failure),
@@ -1734,11 +2000,11 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
                 if (_attachTcs.Task.IsCompletedSuccessfully)
                 {
                     _attachedOnce = true;
-                    return;
+                    return true;
                 }
                 _ = _attachTcs.Task.Exception;   // observe — no unobserved-task noise
             }
-            if (Phase == PlayerPhase.Preparing && !_disposed)
+            else if (Phase == PlayerPhase.Preparing && !_disposed)
             {
                 var why = "";
                 try { if (!_mpv.IsRunning) why = _mpv.FailureSummary(); } catch { }
@@ -1756,6 +2022,7 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         {
             AppLog.E("Mpv", "attach await failed", ex);
         }
+        return ok;
     }
 
     // ─────────────────────────────────────────────────────────────────────────

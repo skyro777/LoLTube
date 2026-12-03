@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
@@ -1533,15 +1535,40 @@ public partial class PlayerView : UserControl, INavigationAware
             OverlayPopup.VerticalOffset = 0;
             SyncOverlaySize();
             RootGrid.SizeChanged += (_, _) => SyncOverlaySize();
+            // v1.4.0: re-open hook — the popup HWND is recreated on every open
+            // (PMv2) and its DPI can differ from the window's; the full physical
+            // re-sync runs each time the popup opens.
+            OverlayPopup.Opened += (_, _) => SyncOverlaySize();
             // Classic WPF quirk: an open Popup does not follow its target when
-            // the window is moved/resized — a tiny offset round-trip forces a
-            // reposition.
+            // the window is moved/resized — the old ±0.01 nudge only
+            // REPOSITIONED; v1.4.0 runs the full physical re-sync instead.
+            // v1.4.0 review: the handlers are stored so Teardown can DETACH
+            // them — the MainWindow outlives every PlayerView and anonymous
+            // lambdas would leak each played title's whole visual tree onto
+            // the window's event lists (dead views re-syncing on every move).
             var win = Window.GetWindow(this);
             if (win != null)
             {
-                win.LocationChanged += (_, _) => NudgeOverlay();
-                win.SizeChanged += (_, _) => NudgeOverlay();
+                _overlayWindow = win;
+                win.LocationChanged += OnOverlayWindowMoved;
+                win.SizeChanged += OnOverlayWindowMoved;
             }
+            // v1.4.0: DPI changes — an open popup suppresses WM_DPICHANGED
+            // (WPF marks it handled when IsOpen), so watch the window's own
+            // HwndSource and re-sync explicitly.
+            try
+            {
+                if (win != null)
+                {
+                    var hwndSource = (HwndSource)PresentationSource.FromVisual(win);
+                    if (hwndSource != null)
+                    {
+                        _overlayHwndSource = hwndSource;
+                        hwndSource.DpiChanged += OnOverlayDpiChanged;
+                    }
+                }
+            }
+            catch { /* never block the overlay on hook failure */ }
             OverlayPopup.IsOpen = true;
             AppLog.I("UI", "player overlay layer active — chrome renders above the mpv surface (airspace fix)");
         }
@@ -1551,7 +1578,128 @@ public partial class PlayerView : UserControl, INavigationAware
         }
     }
 
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_NOZORDER = 0x0004;
+
+    // v1.4.0 review: stored hooks so teardown can detach them (the MainWindow
+    // outlives every PlayerView — anonymous lambdas would leak views).
+    private Window? _overlayWindow;
+    private HwndSource? _overlayHwndSource;
+    private void OnOverlayWindowMoved(object? sender, EventArgs e) => SyncOverlaySize();
+    private void OnOverlayDpiChanged(object? sender, HwndDpiChangedEventArgs e) => SyncOverlaySize();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
     private void SyncOverlaySize()
+    {
+        // v1.4.0 review: a torn-down view must never re-sync (its handlers are
+        // also detached at teardown, but the guard is belt-and-braces).
+        if (_torn) return;
+        // ── v1.4.0 THE OVERLAY DPI FIX ─────────────────────────────────────
+        // The Popup is its OWN top-level window with its OWN DPI scale
+        // (dotnet/wpf #8091 / #9420: the popup HWND's DPI is derived from the
+        // monitor of the placement target's top-left at creation and is never
+        // refreshed while open). v1.3.1 sized OverlayRoot in the MAIN WINDOW's
+        // DIPs — whenever the two scales differ (125/130% display scale), the
+        // popup covered only ~96/popupScale of the window: the reported
+        // ~200 px black band at the bottom with the control row's lower half
+        // CLIPPED OFF (screenshot: seek row at 832 of 1035, buttons invisible,
+        // dead black to the taskbar).
+        //
+        // The fix does ALL covering math in PHYSICAL pixels (per the field-
+        // proven pattern from the WPF issues):
+        //   1. desired physical rect = the hosting window's client rect in
+        //      screen coordinates (GetClientRect + ClientToScreen);
+        //   2. the popup's OWN device scale = its HwndSource's
+        //      CompositionTarget.TransformToDevice (read live — the HWND is
+        //      recreated per open);
+        //   3. OverlayRoot.Width/Height = physicalSize / popupScale (DIPs in
+        //      the POPUP's coordinate space — so WPF's own auto-size converges
+        //      on exactly the desired physical rect);
+        //   4. SetWindowPos the popup HWND to the exact physical rect as the
+        //      belt-and-braces ground truth (position AND size).
+        // Re-runs on: popup open, root size change, window move/resize, and
+        // DPI change (the popup can't adapt live — we recompute against its
+        // CURRENT scale, which still yields exact coverage).
+        try
+        {
+            if (!OverlayPopup.IsOpen)
+            {
+                // pre-open: seed from the main-window DIPs (the popup HWND and
+                // its real scale don't exist yet; SyncOverlaySize re-runs from
+                // the Opened hook with ground truth)
+                LegacySyncOverlaySize();
+                return;
+            }
+            var src = PresentationSource.FromVisual(OverlayRoot) as HwndSource;
+            if (src is null || src.CompositionTarget is null)
+            {
+                LegacySyncOverlaySize();
+                return;
+            }
+
+            // 1. desired physical rect: the hosting window's client area
+            var win = Window.GetWindow(this);
+            var hwndMain = win != null ? new WindowInteropHelper(win).Handle : IntPtr.Zero;
+            int px = 0, py = 0, pw = 0, ph = 0;
+            RECT rc;
+            var pt = new POINT { X = 0, Y = 0 };
+            if (hwndMain != IntPtr.Zero && GetClientRect(hwndMain, out rc) && ClientToScreen(hwndMain, ref pt))
+            {
+                px = pt.X; py = pt.Y;
+                pw = rc.Right - rc.Left;
+                ph = rc.Bottom - rc.Top;
+            }
+            if (pw <= 0 || ph <= 0)
+            {
+                // no window handle yet — fall back to RootGrid bounds in device px
+                var tlDevice = RootGrid.PointToScreen(new Point(0, 0));
+                var rootSrc = PresentationSource.FromVisual(RootGrid);
+                var m = rootSrc?.CompositionTarget?.TransformToDevice ?? Matrix.Multiply(Matrix.Identity, Matrix.Identity);
+                pw = (int)Math.Round(RootGrid.ActualWidth * m.M11);
+                ph = (int)Math.Round(RootGrid.ActualHeight * m.M22);
+                px = (int)Math.Round(tlDevice.X);
+                py = (int)Math.Round(tlDevice.Y);
+            }
+            if (pw <= 0 || ph <= 0) { LegacySyncOverlaySize(); return; }
+
+            // 2. the popup's OWN live device scale
+            var ps = src.CompositionTarget.TransformToDevice;
+            var popupScale = Math.Max(0.05, Math.Min(8.0, (ps.M11 + ps.M22) / 2.0));
+
+            // 3. content DIPs in the POPUP's coordinate space
+            var wantW = pw / popupScale;
+            var wantH = ph / popupScale;
+            if (Math.Abs(OverlayRoot.Width - wantW) > 0.5) OverlayRoot.Width = wantW;
+            if (Math.Abs(OverlayRoot.Height - wantH) > 0.5) OverlayRoot.Height = wantH;
+            OverlayRoot.UpdateLayout();
+
+            // 4. exact physical cover — position AND size ground truth
+            SetWindowPos(src.Handle, IntPtr.Zero, px, py, pw, ph, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("UI", "overlay size sync failed (legacy path): " + ex.Message);
+            LegacySyncOverlaySize();
+        }
+    }
+
+    /// <summary>The pre-v1.4.0 behaviour — main-window DIP copy + nudge. Only
+    /// used before the popup opens or if the physical sync path fails.</summary>
+    private void LegacySyncOverlaySize()
     {
         // Popup children are not auto-constrained by the placement target —
         // carry the size explicitly.
@@ -1587,6 +1735,7 @@ public partial class PlayerView : UserControl, INavigationAware
             var view = Current;
             if (view is null) return;
             view.StopTimers();
+            view.DetachOverlayHooks();
             try { view.OverlayPopup.IsOpen = false; } catch { }
             var ctrl = view._ctrl;
             if (ctrl is not null && !view._syncTorn)
@@ -1616,11 +1765,34 @@ public partial class PlayerView : UserControl, INavigationAware
         catch { }
     }
 
+    /// <summary>v1.4.0 review: detach the window-level overlay hooks — the
+    /// MainWindow outlives every PlayerView; anonymous handlers would leak
+    /// each played title's visual tree onto the window's event lists.</summary>
+    private void DetachOverlayHooks()
+    {
+        try
+        {
+            if (_overlayWindow is { } w)
+            {
+                w.LocationChanged -= OnOverlayWindowMoved;
+                w.SizeChanged -= OnOverlayWindowMoved;
+            }
+            if (_overlayHwndSource is { } hs)
+            {
+                hs.DpiChanged -= OnOverlayDpiChanged;
+            }
+        }
+        catch { /* best-effort at teardown */ }
+        _overlayWindow = null;
+        _overlayHwndSource = null;
+    }
+
     private async Task TeardownAsync()
     {
         if (_torn) return;
         _torn = true;
         StopTimers();
+        DetachOverlayHooks();
         try { OverlayPopup.IsOpen = false; } catch { }
 
         if (Current == this) Current = null;

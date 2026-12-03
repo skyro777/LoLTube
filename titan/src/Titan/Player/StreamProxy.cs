@@ -51,6 +51,13 @@ public sealed class StreamProxy : IDisposable
     private const int Cap1080 = 1088;
     private const int Cap720 = 736;
 
+    // v1.4.0 — client-side liveness meter. The old throughput numbers only
+    // measured ORIGIN bytes; the controller had no way to know mpv was still
+    // actively downloading during mpv's silent open window. These count the
+    // bytes actually WRITTEN to the player (the true liveness signal).
+    private long _clientBytesTotal;
+    private long _lastClientByteMs;          // Environment.TickCount64 of the last client byte
+
     private const int FetchChunkBytes = 256 * 1024;     // read-ahead fetch unit
     private const int ServeChunkBytes = 128 * 1024;     // client write unit (64–256 KB)
     private const int MaxConcurrentConnections = 8;     // mpv makes 1–3
@@ -91,6 +98,29 @@ public sealed class StreamProxy : IDisposable
     public string CurrentUrl { get { lock (_stateLock) return _currentUrl; } }
     public long CacheBytesUsed => _cache.BytesUsed;
     public double LastMeasuredBps => _lastMeasuredBps;
+
+    // v1.4.0 — client-side liveness meter. The old throughput numbers only
+    // measured ORIGIN bytes; the controller had no way to know mpv was still
+    // actively downloading during mpv's silent open window. These count the
+    // bytes actually WRITTEN to the player (the true liveness signal).
+    /// <summary>Total bytes actually written to the player (client side).</summary>
+    public long ClientBytesTotal => Volatile.Read(ref _clientBytesTotal);
+
+    /// <summary>True if bytes were served to the player within the last
+    /// windowMs — mpv is actively downloading (alive), even while its IPC
+    /// channel is silent (the initial-open window).</summary>
+    public bool ClientBytesServedWithinMs(long windowMs)
+    {
+        var last = Volatile.Read(ref _lastClientByteMs);
+        return last > 0 && Environment.TickCount64 - last <= windowMs;
+    }
+
+    private void OnClientBytes(int n)
+    {
+        if (n <= 0) return;
+        Interlocked.Add(ref _clientBytesTotal, n);
+        Volatile.Write(ref _lastClientByteMs, Environment.TickCount64);
+    }
 
     /// <summary>Measured throughput (bps). Raised at most once per 15 s — the warm-start persistence hook.</summary>
     public event Action<double>? BandwidthMeasured;
@@ -304,13 +334,21 @@ public sealed class StreamProxy : IDisposable
                     {
                         // SafeDataSource port: retried once inside the fetch layer; now give up.
                         AppLog.W(Tag, $"upstream failed for /s/{token}: {ex.Message}");
-                        await RespondSimpleAsync(stream, 502, "Bad Gateway", "text/plain", "proxy upstream unavailable", false, ct).ConfigureAwait(false);
+                        try
+                        {
+                            await RespondSimpleAsync(stream, 502, "Bad Gateway", "text/plain", "proxy upstream unavailable", false, ct).ConfigureAwait(false);
+                        }
+                        catch { /* v1.4.0: client already gone — never fail twice on a dead socket */ }
                         break;
                     }
                     catch (Exception ex)
                     {
-                        AppLog.E(Tag, $"error serving /s/{token}: {ex.Message}", ex);
-                        await RespondSimpleAsync(stream, 502, "Bad Gateway", "text/plain", "proxy error", false, ct).ConfigureAwait(false);
+                        // v1.4.0: an abort mid-serve is overwhelmingly the CLIENT
+                        // closing (mpv superseding a segment request, or our own
+                        // StopStream teardown) — log once at W and never write a
+                        // 502 into the dead socket (that second write is what
+                        // produced the v1.3.1 "connection handler crashed" storm).
+                        AppLog.W(Tag, $"serve aborted for /s/{token}: {ex.Message}");
                         break;
                     }
                 }
@@ -372,12 +410,56 @@ public sealed class StreamProxy : IDisposable
         var store = entry.Store!;
         if (store.Length < 0 && !store.Eof)
         {
-            await store.EnsureLengthAsync(TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            // v1.4.0: was 60 s — for a chunked (unknown-length) origin this was
+            // a DEAD GATE that froze the response head for a full minute while
+            // the player helplessly waited, then 502'd. Short budget now; if the
+            // length is still unknown we serve close-delimited below.
+            await store.EnsureLengthAsync(TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         }
         var length = store.Length;
+
+        // v1.4.0 — unknown-length upstream (no Content-Length, not EOF):
+        // serve CLOSE-DELIMITED (no Content-Length, Connection: close) and pump
+        // bytes as they arrive instead of failing. lavf/mpv reads until close.
+        if (length < 0 && !store.Eof)
+        {
+            await WriteHeadAsync(stream, 200, "OK", -1, store.ContentTypeOrDefault, null, false, ct).ConfigureAwait(false);
+            if (isHead) return;
+            long sent = 0;
+            var starvedMs = 0;
+            while (!ct.IsCancellationRequested)
+            {
+                byte[] data;
+                try { data = await store.ReadAtAsync(sent, ServeChunkBytes, ct).ConfigureAwait(false); }
+                catch (UpstreamException ex)
+                {
+                    // mid-body upstream failure — the response head was already
+                    // sent; a bare close (mpv retries) is the only valid option,
+                    // never a 502 appended INTO the body stream.
+                    AppLog.W(Tag, $"unknown-length serve upstream error mid-body: {ex.Message}");
+                    return;
+                }
+                if (data.Length == 0)
+                {
+                    if (store.Eof || starvedMs > 30_000) break;   // upstream done / starved → close body
+                    starvedMs += 150;
+                    try { await Task.Delay(150, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                    continue;
+                }
+                starvedMs = 0;
+                await stream.WriteAsync(data, 0, data.Length, ct).ConfigureAwait(false);
+                OnClientBytes(data.Length);
+                sent += data.Length;
+            }
+            return;
+        }
+
         if (length < 0)
         {
-            throw new UpstreamException("stream length unknown after full fetch");
+            // EOF reached with no length ever known — an empty body is the honest answer
+            await RespondSimpleAsync(stream, 200, "OK", store.ContentTypeOrDefault, "", keepAlive, ct).ConfigureAwait(false);
+            return;
         }
         var rangeHeader = head.Headers.TryGetValue("Range", out var rh) ? rh : null;
         var range = rangeHeader != null ? ParseRange(rangeHeader, length) : null;
@@ -407,9 +489,18 @@ public sealed class StreamProxy : IDisposable
         while (written < count && !ct.IsCancellationRequested)
         {
             var n = (int)Math.Min(ServeChunkBytes, count - written);
-            var data = await store.ReadAtAsync(start + written, n, ct).ConfigureAwait(false);
+            byte[] data;
+            try { data = await store.ReadAtAsync(start + written, n, ct).ConfigureAwait(false); }
+            catch (UpstreamException ex)
+            {
+                // v1.4.0: mid-body upstream failure — the head is already sent;
+                // bare-close (client retries) instead of a 502 into the body.
+                AppLog.W(Tag, $"ranged serve upstream error mid-body: {ex.Message}");
+                return;
+            }
             if (data.Length == 0) break;
             await stream.WriteAsync(data, 0, data.Length, ct).ConfigureAwait(false);
+            OnClientBytes(data.Length);          // v1.4.0: player-side liveness meter
             written += data.Length;
             if (data.Length < n) break;   // short upstream read (EOF) — stop there
         }
@@ -426,6 +517,7 @@ public sealed class StreamProxy : IDisposable
             {
                 var n = Math.Min(ServeChunkBytes, body.Length - off);
                 await stream.WriteAsync(body, off, n, ct).ConfigureAwait(false);
+                OnClientBytes(n);
                 off += n;
             }
         }
@@ -441,13 +533,16 @@ public sealed class StreamProxy : IDisposable
     private static async Task WriteHeadAsync(NetworkStream stream, int code, string reason, long contentLength,
         string contentType, string? contentRange, bool keepAlive, CancellationToken ct)
     {
+        // v1.4.0: contentLength < 0 → CLOSE-DELIMITED response (omit
+        // Content-Length, Connection: close) — used for unknown-length upstreams.
         var sb = new StringBuilder(160);
         sb.Append("HTTP/1.1 ").Append(code).Append(' ').Append(reason).Append("\r\n");
         sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
-        sb.Append("Content-Length: ").Append(contentLength).Append("\r\n");
+        if (contentLength >= 0) sb.Append("Content-Length: ").Append(contentLength).Append("\r\n");
         if (contentRange != null) sb.Append("Content-Range: ").Append(contentRange).Append("\r\n");
-        sb.Append("Accept-Ranges: bytes\r\n");
-        sb.Append("Connection: ").Append(keepAlive ? "keep-alive" : "close").Append("\r\n\r\n");
+        if (contentLength >= 0) sb.Append("Accept-Ranges: bytes\r\n");
+        var ka = contentLength >= 0 && keepAlive;
+        sb.Append("Connection: ").Append(ka ? "keep-alive" : "close").Append("\r\n\r\n");
         var head = Encoding.ASCII.GetBytes(sb.ToString());
         await stream.WriteAsync(head, 0, head.Length, ct).ConfigureAwait(false);
     }
@@ -934,6 +1029,15 @@ public sealed class StreamProxy : IDisposable
     private async Task<byte[]> FetchRangeAsync(string url, Dictionary<string, string> headers, long offset, int count, CancellationToken ct)
     {
         var resp = await FetchRemoteAsync(url, headers, $"bytes={offset}-{offset + count - 1}", ct).ConfigureAwait(false);
+        // v1.4.0 review guard: an origin that IGNORES Range (200 from byte 0
+        // instead of 206 at the requested offset) would silently store data at
+        // the WRONG offset — the served bytes would be garbage relative to the
+        // store's indexing. Detect it loudly instead.
+        if (offset > 0 && resp.StartOffset != offset)
+        {
+            resp.Dispose();
+            throw new UpstreamException($"origin ignored the Range request (start {resp.StartOffset} != {offset})");
+        }
         try
         {
             var buf = new byte[count];
@@ -1487,7 +1591,7 @@ public sealed class StreamProxy : IDisposable
         private UpstreamResponse? _feedResponse;
         private long _feedOffset;
         private Task? _worker;
-        private bool _workerFailed;
+        private volatile bool _workerFailed;   // v1.4.0: volatile — read in EnsureLengthAsync outside _meta
         private bool _forceFull;
         public long Length = -1;
         public volatile bool Eof;
@@ -1523,6 +1627,26 @@ public sealed class StreamProxy : IDisposable
             _feedResponse = feed;
             _feedOffset = feedOffset;
             if (Eof) CloseFeed();
+
+            // v1.4.0 — PRE-SEED the RAM window with the buffered response prefix
+            // (the 1 KB classification peek we already hold). The client's first
+            // read of a fresh segment used to MISS RAM and do its own origin
+            // round-trip under _gate while the Deep worker raced it for the same
+            // bytes — a second origin fetch per segment and needless latency on
+            // the open path. Seeding the prefix makes the first read hit RAM;
+            // the feed bookkeeping advances consistently so the worker
+            // continues from the live body right after the prefix.
+            if (!Eof && prefixLen > 0 && _feedBuffer is { Length: > 0 })
+            {
+                lock (_meta)
+                {
+                    var seedLen = Math.Min(prefixLen, _feedBuffer.Length);
+                    StoreChunk(_feedOffset, _feedBuffer, 0, seedLen);
+                    _feedOffset += seedLen;
+                    _feedBufferPos = seedLen;      // prefix fully consumed by the seed
+                    _fetchPos = Math.Max(_fetchPos, _feedOffset);
+                }
+            }
 
             _owner._cache.Pin(CacheKey);
             if (!Eof) EnsureWorker();
@@ -1588,7 +1712,14 @@ public sealed class StreamProxy : IDisposable
             }
 
             // miss: fetch EXACTLY the needed range — blocks only this client response
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            // v1.4.0: the gate acquire/release is dispose-race guarded — StopStream()
+            // can close this store while a serve is in flight (source switch,
+            // rebuild, teardown); the old unguarded Release() threw
+            // ObjectDisposedException up through the serve loop and logged a
+            // crash per in-flight serve (the "Cannot access a disposed object —
+            // System.Threading.SemaphoreSlim" storm in the v1.3.1 log).
+            try { await _gate.WaitAsync(ct).ConfigureAwait(false); }
+            catch (ObjectDisposedException) { return Array.Empty<byte>(); }   // store closed under us
             try
             {
                 data = await _owner.FetchRangeAsync(RemoteUrl, Headers, offset, count, ct).ConfigureAwait(false);
@@ -1608,7 +1739,8 @@ public sealed class StreamProxy : IDisposable
             }
             finally
             {
-                _gate.Release();
+                try { _gate.Release(); }
+                catch (ObjectDisposedException) { }   // same race on release
             }
         }
 
@@ -1673,8 +1805,10 @@ public sealed class StreamProxy : IDisposable
             try
             {
                 var deadline = DateTime.UtcNow + timeout;
-                while (DateTime.UtcNow < deadline && Length < 0 && !Eof && !ct.IsCancellationRequested)
+                while (Length < 0 && !Eof && !ct.IsCancellationRequested)
                 {
+                    if (_workerFailed) return;   // v1.4.0: dead read-ahead loader can never produce a length — fail fast
+                    if (DateTime.UtcNow >= deadline) return;
                     await Task.Delay(200, ct).ConfigureAwait(false);
                     Wake();
                 }
