@@ -52,7 +52,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.3.0 — UI-thread freeze fixes + hang watchdog)");
+            AppLog.I("App", "Titan starting (Titan v1.3.1 — overlapped-I/O IPC transport + cold-start handshake + webp posters + true failure diagnostics)");
         }
         catch (Exception ex)
         {

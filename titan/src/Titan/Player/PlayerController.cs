@@ -335,10 +335,22 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         _hwnd = hwnd;
         if (_mpv.IsRunning)
         {
-            _attachedOnce = true;
-            _attachTcs.TrySetResult();
-            RaiseChanged();
-            return true;
+            // v1.3.1: a RUNNING process with a DEAD IPC layer (write-stall
+            // survivor) is NOT a healthy attach — the old code completed
+            // _attachTcs on the zombie host and every later command no-op'd
+            // into nothing (the Retry dead-loop root cause). Respawn instead.
+            if (_mpv.IsIpcDead)
+            {
+                AppLog.W("Mpv", "attach on live-but-uncontrollable mpv — respawning first");
+                _mpv.Respawn();
+            }
+            else
+            {
+                _attachedOnce = true;
+                _attachTcs.TrySetResult();
+                RaiseChanged();
+                return true;
+            }
         }
         if (_mpv.NeedsRespawn) _mpv.Respawn();
         _ = Task.Run(async () =>
@@ -350,6 +362,14 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             {
                 _attachedOnce = true;
                 _attachTcs.TrySetResult();
+            }
+            else
+            {
+                // v1.3.1: fail the attach wait IMMEDIATELY. The old code left
+                // the TCS unset, so after any init failure every Retry burned
+                // the full 15 s EnsureAttachedAsync budget before "attach never
+                // happened" — for a failure that was already fully reported.
+                _attachTcs.TrySetException(new InvalidOperationException("mpv attach failed"));
             }
             RaiseChanged();
         });
@@ -1479,7 +1499,11 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         try
         {
             if (_proxyStarted) _proxy.StopStream();
-            if (!_mpv.IsRunning && _hwnd != IntPtr.Zero)
+            // v1.3.1: respawn when the PROCESS died OR when the IPC layer died
+            // while the process lives (write-stall survivor) — the old IsRunning
+            // guard skipped the rebuild against a zombie host and LoadAsync
+            // silently no-op'd (the wedge guard then spun for 10 s doing nothing).
+            if ((!_mpv.IsRunning || _mpv.IsIpcDead) && _hwnd != IntPtr.Zero)
             {
                 // mpv died mid-playback (crash, driver reset): a bare Attach is
                 // refused while the dead process is still held — reset the host
@@ -1509,7 +1533,10 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             _lastTimePos = 0;
             _lastTimePosChangeMs = NowMs();
             _lastMpvEventMs = NowMs();
-            await _mpv.LoadAsync(local, pos);
+            var rebuiltLoaded = await _mpv.LoadAsync(local, pos);
+            if (!rebuiltLoaded)
+                AppLog.W("Recovery", "rebuild loadfile not accepted — IPC " +
+                    (_mpv.IsIpcDead ? "dead (wedge guard will re-trigger with a respawn)" : "alive but silent"));
             await _mpv.SetPaused(false);
         }
         catch (Exception ex)
@@ -1698,11 +1725,18 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         {
             // Bounded wait: if the panel never attaches (construction failure),
             // surface the Failed screen instead of "Starting playback…" forever.
+            // v1.3.1: a FAULTED attach TCS (mpv init failed) resolves this wait
+            // immediately instead of burning the full 15 s — check the outcome,
+            // not just which task won.
             var attached = await Task.WhenAny(_attachTcs.Task, Task.Delay(15_000)).ConfigureAwait(true);
             if (attached == _attachTcs.Task)
             {
-                _attachedOnce = true;
-                return;
+                if (_attachTcs.Task.IsCompletedSuccessfully)
+                {
+                    _attachedOnce = true;
+                    return;
+                }
+                _ = _attachTcs.Task.Exception;   // observe — no unobserved-task noise
             }
             if (Phase == PlayerPhase.Preparing && !_disposed)
             {

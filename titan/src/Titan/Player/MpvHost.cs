@@ -82,6 +82,16 @@ public sealed class MpvHost : IDisposable
     private int _exitCode;
     private bool _exitCodeSet;
 
+    // ── v1.3.1 diagnostics ── The v1.3.0 "mpv exited with code -1 (unspecified
+    // mpv failure)" story was wrong twice over: -1 was TITAN'S OWN Kill(), and
+    // the real evidence lived in mpv's --log-file (always verbose — its level
+    // floor is -v -v and --msg-level cannot lower it) which was never read
+    // back. These fields surface the true story on the Failed screen + log.
+    private string _diagPath = "";       // mpv --log-file target for this spawn
+    private volatile bool _killedByUs;   // KillProcess() was Titan's own doing
+    private string _failureKind = "";    // first root-cause line (pre-kill truth)
+    private int _readerGen;               // stale-reader generation guard
+
     public bool IsRunning
     {
         get
@@ -151,6 +161,9 @@ public sealed class MpvHost : IDisposable
 
         AttachedHwnd = hwnd;
         _pipeName = "titanmpv-" + Guid.NewGuid().ToString("N");
+        _diagPath = "";
+        _killedByUs = false;
+        _failureKind = "";
 
         // mpv's own verbose log — belt-and-suspenders next to the stdout ring
         // (works even if a future build stops writing fatal errors to stdout).
@@ -165,6 +178,7 @@ public sealed class MpvHost : IDisposable
         }
         catch { /* cosmetic — the stdout ring still covers us */ }
         if (diagPath.Length > 0) AppLog.I(Tag, "mpv diag log: " + diagPath);
+        _diagPath = diagPath;   // v1.3.1: read back on any failure (see DiagTailText)
 
         var psi = new ProcessStartInfo
         {
@@ -263,6 +277,7 @@ public sealed class MpvHost : IDisposable
         // Connect the IPC pipe (mpv creates it after process init).
         if (!await ConnectPipeAsync(AttachTimeoutMs).ConfigureAwait(false))
         {
+            _failureKind = "mpv never created its control pipe within 5 s";
             AppLog.E(Tag, $"IPC pipe connect failed within {AttachTimeoutMs / 1000} s");
             try
             {
@@ -277,10 +292,18 @@ public sealed class MpvHost : IDisposable
                     // find. mpv's own output (captured since v1.2.0) names the
                     // exact offender — this line is what ended the 3-round
                     // blind-debugging era.
-                    AppLog.E(Tag, $"mpv exited during init (code {code}: {DescribeExitCode(code)}) — mpv output: {OutputTailText()}");
+                    // v1.3.1: + mpv's internal --log-file tail (always verbose;
+                    // the terminal capture is empty while --msg-level=all=error
+                    // is in effect and mpv.exe is GUI-subsystem).
+                    _failureKind = $"mpv exited during init (code {code}: {DescribeExitCode(code)})";
+                    AppLog.E(Tag, $"{_failureKind} — mpv output: {OutputTailText()}" +
+                        (DiagTailText().Length > 0 ? $" — mpv internal log tail: {DiagTailText()}" : ""));
                 }
                 else
-                    AppLog.E(Tag, "mpv alive but pipe never appeared — blocked by a system error dialog or hung at init");
+                {
+                    AppLog.E(Tag, "mpv alive but pipe never appeared — blocked by a system error dialog or hung at init" +
+                        (DiagTailText().Length > 0 ? $" — mpv internal log tail: {DiagTailText()}" : ""));
+                }
             }
             catch { }
             try { KillProcess(); }
@@ -293,10 +316,30 @@ public sealed class MpvHost : IDisposable
         _readerThread = new Thread(ReadLoop) { IsBackground = true, Name = "titan-mpv-ipc" };
         _readerThread.Start();
 
-        var hello = await CommandAsync(CommandTimeoutMs, "get_property", "mpv-version").ConfigureAwait(false);
+        // v1.3.1: the hello is now a RETRY loop with a 12 s budget. mpv's cold
+        // start (Defender scanning the 123 MB exe on first run, first-ever
+        // shader/state-cache miss) can legitimately outlive the old single-shot
+        // 3 s reply window — v1.3.0 then KILLED a HEALTHY mpv mid-init and blamed
+        // it ("exited with code -1" — our own Kill()). Each round re-sends the
+        // version probe; a write-still-stalls case exits via _dead immediately.
+        JsonElement? hello = null;
+        var helloDeadline = DateTime.UtcNow.AddSeconds(12);
+        while (DateTime.UtcNow < helloDeadline && !_dead && IsRunning)
+        {
+            hello = await CommandAsync(2500, "get_property", "mpv-version").ConfigureAwait(false);
+            if (hello != null) break;
+            if (_dead || !IsRunning) break;   // transport death — fail fast below
+            AppLog.W(Tag, "hello unanswered — mpv still initializing (cold start); retrying");
+            try { await Task.Delay(500).ConfigureAwait(false); }
+            catch { break; }
+        }
         if (hello == null)
         {
-            AppLog.E(Tag, "mpv IPC handshake failed (no version reply)");
+            if (_failureKind.Length == 0)
+                _failureKind = $"mpv IPC handshake failed — no reply to the version probe within 12 s (cold-start init?)";
+            var diagNow = DiagTailText();
+            AppLog.E(Tag, "mpv IPC handshake failed (no version reply)" +
+                (diagNow.Length > 0 ? " — mpv internal log tail: " + diagNow : ""));
             try { KillProcess(); } catch { }
             Post(() => InitFailed?.Invoke());
             return false;
@@ -421,6 +464,7 @@ public sealed class MpvHost : IDisposable
     /// </summary>
     public void Respawn()
     {
+        _readerGen++;               // v1.3.1: the old reader's delayed MarkDead must not poison the fresh session
         KillProcess();
         try { _reader?.Dispose(); } catch { }
         try { _pipe?.Dispose(); } catch { }
@@ -432,6 +476,9 @@ public sealed class MpvHost : IDisposable
         _endedPosted = false;
         _eofSignaled = false;
         _exitCodeSet = false;
+        _killedByUs = false;
+        _failureKind = "";
+        _diagPath = "";
         lock (_outTail) _outTail.Clear();
         AppLog.I(Tag, "mpv host reset for respawn");
     }
@@ -477,7 +524,18 @@ public sealed class MpvHost : IDisposable
             try
             {
                 // Byte-stream mode (mpv speaks newline-delimited JSON, not messages).
-                p = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut);
+                // v1.3.1 — THE transport fix: PipeOptions.Asynchronous gives the
+                // handle FILE_FLAG_OVERLAPPED. On the previous SYNCHRONOUS handle
+                // every "async" call degenerated into a thread-pool-queued BLOCKING
+                // WriteFile (dotnet/runtime #31390 — by-design, "critical to not
+                // mismatch for pipes"): while the reader thread held a blocking
+                // ReadFile on the same non-overlapped handle, the first 40-byte
+                // hello write parked forever — the deterministic "IPC write
+                // stalled >2500 ms / no version reply" signature on Win11 while
+                // mpv itself was perfectly healthy. Overlapped writes complete
+                // into the kernel pipe buffer (4096 B) independently of any
+                // thread, and token timeouts become real CancelIoEx.
+                p = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             }
             catch (Exception ex)
             {
@@ -507,7 +565,8 @@ public sealed class MpvHost : IDisposable
 
     private void ReadLoop()
     {
-        var reader = _reader;
+        var gen = _readerGen;   // v1.3.1: generation guard — a stale reader (its pipe
+        var reader = _reader;   // disposed by Respawn) must NOT MarkDead the fresh session
         if (reader == null) return;
         try
         {
@@ -527,7 +586,8 @@ public sealed class MpvHost : IDisposable
         }
         finally
         {
-            MarkDead();
+            if (gen == _readerGen) MarkDead();
+            // else: stale reader from a previous session — exit silently
         }
     }
 
@@ -657,8 +717,23 @@ public sealed class MpvHost : IDisposable
         catch { }
         if (!_disposing && !_endedPosted)
         {
-            var code = _exitCodeSet ? $"{_exitCode} ({DescribeExitCode(_exitCode)})" : "unknown";
-            AppLog.E(Tag, $"mpv process exited unexpectedly (code {code}) — mpv output: {OutputTailText()}");
+            // v1.3.1: stop misattributing OUR OWN Kill() to mpv. The v1.3.0 line
+            // "mpv process exited unexpectedly (code -1 (unspecified mpv
+            // failure))" fired for every handshake failure — -1 is exactly what
+            // .NET's Process.Kill() writes. The truth: what failure preceded the
+            // kill, and what mpv's own verbose log-file says about it.
+            if (_killedByUs)
+            {
+                AppLog.E(Tag, $"mpv terminated by Titan — {_failureKind}" +
+                    (OutputTailText().Length > 0 ? $" — mpv output: {OutputTailText()}" : "") +
+                    (DiagTailText().Length > 0 ? $" — mpv internal log tail: {DiagTailText()}" : ""));
+            }
+            else
+            {
+                var code = _exitCodeSet ? $"{_exitCode} ({DescribeExitCode(_exitCode)})" : "unknown";
+                AppLog.E(Tag, $"mpv process exited unexpectedly (code {code}) — mpv output: {OutputTailText()}" +
+                    (DiagTailText().Length > 0 ? $" — mpv internal log tail: {DiagTailText()}" : ""));
+            }
         }
         MarkDead();
         RaiseEnded();
@@ -670,6 +745,12 @@ public sealed class MpvHost : IDisposable
     /// second call while _proc is non-null, so a Retry after a spawn-time death
     /// must Respawn first (previously Retry dead-looped through the watchdog).</summary>
     public bool NeedsRespawn => _proc != null && !IsRunning;
+
+    /// <summary>v1.3.1: the IPC layer is DEAD even though the mpv PROCESS may
+    /// still be alive (write stall / broken pipe / reader gone). The v1.3.0
+    /// recovery ladder never respawned in this state — Retry short-circuited
+    /// on IsRunning and the wedge guard spun forever against a zombie host.</summary>
+    public bool IsIpcDead => _dead;
 
     private void AppendOutputLine(string? line)
     {
@@ -702,9 +783,10 @@ public sealed class MpvHost : IDisposable
     };
 
     /// <summary>Human-readable one-liner for the last spawn/init failure:
-    /// translated exit code + the tail of mpv's own output (which contains the
-    /// literal fatal line, e.g. the offending option name). Shown on the Failed
-    /// screen so the user sees WHY playback died, not just that it did.</summary>
+    /// the FIRST root cause (pre-kill truth), the translated exit code when the
+    /// death was mpv's own, and the tails of BOTH mpv outputs — its terminal
+    /// capture and its internal --log-file (which is always verbose). Shown on
+    /// the Failed screen so the user sees WHY playback died, not just that it did.</summary>
     public string FailureSummary()
     {
         try
@@ -716,15 +798,40 @@ public sealed class MpvHost : IDisposable
             }
         }
         catch { }
-        var tail = OutputTailText();
         var sb = new StringBuilder();
-        if (_exitCodeSet)
+        if (_failureKind.Length > 0)
+            sb.Append(_failureKind);
+        else if (_exitCodeSet)
             sb.Append("mpv exited with code ").Append(_exitCode)
               .Append(" (").Append(DescribeExitCode(_exitCode)).Append(')');
         else
             sb.Append("mpv never created its control pipe within the timeout");
+        if (_killedByUs)
+            sb.Append(" — mpv was terminated by Titan after the failure above (the -1 exit code was Titan's own Kill, not an mpv crash)");
+        var tail = OutputTailText();
         if (tail.Length > 0) sb.Append(" — mpv output: ").Append(tail);
+        var diag = DiagTailText();
+        if (diag.Length > 0) sb.Append(" — mpv internal log (tail): ").Append(diag);
         return sb.ToString();
+    }
+
+    /// <summary>Last lines of mpv's own --log-file for this spawn. mpv's log
+    /// file is ALWAYS verbose (its level floor is -v -v; --msg-level cannot
+    /// lower it), so this is the ground truth for spawn/init deaths — the
+    /// terminal capture stays empty in the exactly-failure-class-because of
+    /// --msg-level=all=error (and mpv.exe being GUI-subsystem).</summary>
+    private string DiagTailText(int maxLines = 15)
+    {
+        if (_diagPath.Length == 0) return "";
+        try
+        {
+            if (!File.Exists(_diagPath)) return "";
+            var lines = File.ReadAllLines(_diagPath);
+            var start = Math.Max(0, lines.Length - maxLines);
+            var joined = string.Join(" | ", lines[start..].Where(l => l.Trim().Length > 0));
+            return joined.Length > 1200 ? joined[..1197] + "…" : joined;
+        }
+        catch { return ""; }
     }
 
     private static void PurgeStaleDiagLogs(string dir)
@@ -795,16 +902,28 @@ public sealed class MpvHost : IDisposable
             }
             try
             {
-                var write = pipe.WriteAsync(payload, 0, payload.Length);
-                var completedWrite = await Task.WhenAny(write, Task.Delay(WriteTimeoutMs)).ConfigureAwait(false);
-                if (completedWrite != write)
+                // v1.3.1 — real overlapped I/O + real cancellation. The pipe is
+                // now created with PipeOptions.Asynchronous (FILE_FLAG_OVERLAPPED):
+                // WriteAsync issues an overlapped WriteFile that completes into the
+                // kernel pipe buffer independently of any thread, and the write
+                // timeout below cancels via CancelIoEx. (The v1.3.0 WhenAny race
+                // on the old SYNCHRONOUS handle degenerated into a pool-queued
+                // blocking WriteFile with no overlapped structure and no
+                // cancellation — dotnet/runtime #31390; each abandoned write
+                // leaked a parked thread-pool thread on top.)
+                using var writeCts = new CancellationTokenSource(WriteTimeoutMs);
+                try
                 {
-                    AppLog.E(Tag, $"IPC write stalled >{WriteTimeoutMs} ms (mpv not draining the pipe) — marking IPC dead: {Describe(args)}");
+                    await pipe.WriteAsync(payload, 0, payload.Length, writeCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    _failureKind = $"IPC write stalled >{WriteTimeoutMs} ms (mpv not draining the pipe)";
+                    AppLog.E(Tag, $"{_failureKind} — marking IPC dead: {Describe(args)}");
                     MarkDead();
                     Post(() => ErrorObserved?.Invoke(new TimeoutException("mpv IPC write stalled")));
                     return null;
                 }
-                await write.ConfigureAwait(false); // surface write faults
             }
             finally
             {
@@ -814,13 +933,20 @@ public sealed class MpvHost : IDisposable
         catch (Exception ex)
         {
             lock (_sendLock) _pending.Remove(id);
+            if (_failureKind.Length == 0) _failureKind = $"IPC write fault: {ex.GetType().Name} {ex.Message}";
             AppLog.E(Tag, $"IPC write failed: {ex.Message}", ex);
             MarkDead();
             Post(() => ErrorObserved?.Invoke(ex));
             return null;
         }
 
-        var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)).ConfigureAwait(false);
+        // v1.3.1: the Delay is token-backed so the timer releases as soon as
+        // the reply wins — the old WhenAny leaked one live timer per command.
+        Task completed;
+        using (var replyCts = new CancellationTokenSource(timeoutMs))
+        {
+            completed = await Task.WhenAny(tcs.Task, Task.Delay(Timeout.InfiniteTimeSpan, replyCts.Token)).ConfigureAwait(false);
+        }
         if (completed != tcs.Task)
         {
             lock (_sendLock) _pending.Remove(id);
@@ -991,13 +1117,15 @@ public sealed class MpvHost : IDisposable
         try { _pipe?.Dispose(); } catch { }
         try
         {
-            // v1.3.0: Kill only — NO WaitForExit. TerminateProcess returns
+            // v1.3.1: Kill only — NO WaitForExit. TerminateProcess returns
             // immediately; the old _proc.WaitForExit(1500) ran on the CALLING
             // thread (UI thread via the recovery ladder's Respawn) — a 1.5 s
             // hard freeze per rebuild attempt. Reaping is guaranteed by the
             // kill-on-close job object; the Exited handler records the code
             // whenever the async callbacks still fire.
-            if (_proc is { HasExited: false }) _proc.Kill();
+            // _killedByUs: the Exited handler must never report OUR OWN Kill()
+            // (exit code -1) as "mpv crashed with an unspecified failure".
+            if (_proc is { HasExited: false }) { _killedByUs = true; _proc.Kill(); }
         }
         catch { }
     }
@@ -1006,6 +1134,7 @@ public sealed class MpvHost : IDisposable
     {
         if (_disposing) return;
         _disposing = true;
+        _readerGen++;
         KillProcess();
         try { _reader?.Dispose(); } catch { }
         try { _pipe?.Dispose(); } catch { }

@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Titan.Util;
 using System.Windows.Media.Imaging;
+using Imazen.WebP;                        // v1.3.1: bundled libwebp decoder (webp posters)
 
 namespace Titan.Services;
 
@@ -149,8 +150,45 @@ public static class ImageCache
                 var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
                 if (bytes.Length == 0) return null;
 
+                var src = await DecodeBytesAsync(bytes, decodeHeight).ConfigureAwait(false);
+
+                // v1.3.1: metahub's CDN serves the SAME poster as JPEG when asked
+                // (?format=jpg — verified live). If the primary bytes failed to
+                // decode (webp on a machine with neither the Store WebP codec nor
+                // the bundled decoder available), refetch once as jpeg.
+                if (src is null && !url.Contains("format=jpg", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                        using var resp2 = await Http.GetAsync(url + "?format=jpg", cts2.Token).ConfigureAwait(false);
+                        if (resp2.IsSuccessStatusCode)
+                        {
+                            var jpgBytes = await resp2.Content.ReadAsByteArrayAsync(cts2.Token).ConfigureAwait(false);
+                            if (jpgBytes.Length > 0)
+                            {
+                                src = await DecodeBytesAsync(jpgBytes, decodeHeight).ConfigureAwait(false);
+                                if (src is not null)
+                                {
+                                    AppLog.I("Images", "decoded via ?format=jpg fallback (webp decoder unavailable)");
+                                    bytes = jpgBytes;   // cache the decodable copy
+                                }
+                            }
+                        }
+                    }
+                    catch { /* fallback only — the primary failure already logged */ }
+                }
+
+                if (src is null) return null;
+
+                // v1.3.1: the disk cache is written ONLY after a successful
+                // decode. The old write-before-decode poisoned the cache with
+                // indecodable webp bytes: every later hit ran disk → decode
+                // fail → drop index entry → full re-download → poison again,
+                // forever (the "decode failed" storm in the v1.3.0 session log).
                 var file = Path.Combine(CacheDir, HashName(url) + ".img");
-                await File.WriteAllBytesAsync(file, bytes).ConfigureAwait(false);
+                try { await File.WriteAllBytesAsync(file, bytes).ConfigureAwait(false); }
+                catch (Exception ex) { AppLog.W("Images", "cache write failed: " + ex.Message); }
 
                 lock (DiskGate)
                 {
@@ -159,7 +197,6 @@ public static class ImageCache
                     SaveIndex();
                 }
 
-                var src = await DecodeBytesAsync(bytes, decodeHeight).ConfigureAwait(false);
                 Remember(memKey, src, bytes.Length);
                 return src;
             }
@@ -257,6 +294,15 @@ public static class ImageCache
 
     private static ImageSource? TryDecode(byte[] bytes, int decodeHeight)
     {
+        // v1.3.1: webp first — metahub serves ~46% of posters as webp and
+        // WPF/WIC has no in-box webp decoder (Store "WebP Image Extensions"
+        // only). The bundled libwebp path decodes straight to BGRA pixels.
+        if (IsWebP(bytes))
+        {
+            var webp = TryDecodeWebP(bytes, decodeHeight);
+            if (webp is not null) return webp;
+            AppLog.W("Images", "bundled webp decoder failed — falling through to WIC");
+        }
         try
         {
             var img = new BitmapImage();
@@ -272,6 +318,41 @@ public static class ImageCache
         catch (Exception ex)
         {
             AppLog.W("Images", "decode failed (" + bytes.Length + " bytes): " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>RIFF….WEBP magic sniff (RFC 9649). Kept local so the WIC path
+    /// (JPEG/PNG) never touches the native decoder.</summary>
+    private static bool IsWebP(byte[] b)
+    {
+        try { return b.Length >= 12 && WebPDecoder.IsWebP(b); }
+        catch { return false; }   // decoder lib missing → not webp-decodable anyway
+    }
+
+    /// <summary>libwebp → BGRA byte[] → BitmapSource.Create (stride = w*4),
+    /// scaled to decodeHeight via TransformedBitmap to mirror the WPF
+    /// DecodePixelHeight contract. Frozen for cross-thread use.</summary>
+    private static ImageSource? TryDecodeWebP(byte[] bytes, int decodeHeight)
+    {
+        try
+        {
+            var pixels = WebPDecoder.Decode(bytes, out int w, out int h);   // BGRA
+            if (w <= 0 || h <= 0 || pixels is null || pixels.Length < w * h * 4) return null;
+            var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+            if (decodeHeight > 0 && h > decodeHeight)
+            {
+                var scale = (double)decodeHeight / h;
+                var tb = new TransformedBitmap(bmp, new ScaleTransform(scale, scale));
+                if (tb.CanFreeze) tb.Freeze();
+                return tb;
+            }
+            if (bmp.CanFreeze) bmp.Freeze();
+            return bmp;
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("Images", "webp decode failed (" + bytes.Length + " bytes): " + ex.Message);
             return null;
         }
     }
