@@ -163,7 +163,10 @@ public sealed class StreamProxy : IDisposable
         try { Stop(); } catch { }
         try { _cts.Cancel(); } catch { }
         try { _connGuard.Dispose(); } catch { }
-        try { _acceptTask?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+        // v1.3.0: no _acceptTask.Wait(2 s) — Dispose runs on the UI thread at
+        // teardown (controller Shutdown → here); blocking waits here froze the
+        // app at back-out/exit. The accept loop terminates on its own (listener
+        // stopped + token cancelled) and self-logs anything it hits.
         _cache.SaveIfDirty();
         _cts.Dispose();
     }
@@ -1531,7 +1534,11 @@ public sealed class StreamProxy : IDisposable
         {
             try { _cts.Cancel(); } catch { }
             _wake.Set();
-            try { _worker?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+            // v1.3.0: no _worker.Wait(1 s) — DisposeInternal is called from
+            // StopStream on the UI thread (source switch, stop, rebuild); the
+            // old per-store wait stacked multi-second UI freezes. The worker
+            // unwinds on its own (cancelled + woken) and its catch-all logs
+            // anything the closing disk writer races into.
             CloseFeed();
             try { _diskWriter?.Flush(); } catch { }
             try { _diskWriter?.Dispose(); } catch { }

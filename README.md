@@ -40,6 +40,14 @@ Architecture: `PlayerController` orchestrates `StreamResolver` → offscreen `We
 
 Full detail: [`docs/titan-v1.1.0-immersive-pass.md`](docs/titan-v1.1.0-immersive-pass.md).
 
+**v1.3.0 — the whole-app freeze fixed at the root (field report #3: "click play → loading playback → entire app frozen, couldn't even access the log"):**
+- **No UI-thread blocking call remains anywhere on the playback path.** v1.2.0 had four: (1) every mpv IPC command did a synchronous, *unbounded* named-pipe write on the UI thread — one hung write = app frozen forever; (2) the recovery ladder's full-rebuild ran mpv's kill (`WaitForExit`) + spawn + 5 s connect loop + 3 s handshake *inline on the Dispatcher* (~9.5 s of hard freeze per attempt, re-entered by every ladder stage — that was your frozen window); (3) the proxy/store teardown waited on workers at every source switch/stop/exit; (4) the IPC connect itself was a `Thread.Sleep` retry loop. All four are now fully async, timeout-bounded, worker-threaded — a hung mpv costs a clean Failed screen, never a frozen app.
+- **The debug build-in — a freeze can never be invisible again.** A dedicated hang watchdog (heartbeat on the Dispatcher, watcher on its own thread) detects a UI freeze within 10 s, writes a FATAL line + a **minidump of every thread** (`titan-hang-*.dmp`) + a managed stack snapshot of the stuck UI thread + a `FREEZE-REPORT.txt`, all into `%LOCALAPPDATA%\Titan\logs`; still frozen after 60 s it self-terminates (exit code 3) so you can restart instead of staring at a dead window. Logs land in `%LOCALAPPDATA%\Titan\logs\titan.log` (2 MB rotating) even while the UI is dead — the log-writer is an independent thread.
+- **Renderer hardening:** mpv now uses the classic battle-tested `--vo=gpu` first (gpu-next as fallback) with `--hwdec=auto-safe` — the most conservative, least driver-quirky `--wid` embedding path.
+- Single-instance guard (two Titan processes fighting over the same settings/log made post-mortems unreadable), and the fatal-error dialog now names the log file's full path.
+
+Full detail: [`docs/PROJECT-STATE.md`](docs/PROJECT-STATE.md).
+
 **Windows Defender note:** Titan is unsigned-by-a-CA self-signed (no OV certificate yet), so SmartScreen may show "Windows protected your PC" on first run — click *More info → Run anyway*. If Defender quarantines the file (rare), Restore + *Allow on device* from Protection History; you can also submit the hash to Microsoft at aka.ms/filesubmission — every release is a fresh hash, so a clean one may briefly re-warn until reputation builds.
 
 ## What's new in v0.12.0 — subtitles that actually arrive, mapple under direct control
@@ -186,6 +194,11 @@ Requirements: JDK 17, any Android SDK with platform 34. CI signs release APKs wi
 - `minSdk 28` (Android 9) · `targetSdk 34` · Kotlin 2.0 · Jetpack Compose · Media3 1.4.1
 
 ## Troubleshooting
+
+**Titan (Windows) diagnostics — where everything lives on your PC:**
+- **Log file (always on disk, even while the app is frozen):** `C:\Users\<you>\AppData\Local\Titan\logs\titan.log` — Settings → Diagnostics → *Open logs folder*.
+- **After a freeze/crash:** the same folder gains `FREEZE-REPORT.txt` (plain-text summary), `titan-hang-<timestamp>.dmp` (thread dump of the exact moment of the hang — the UI thread's frame names the blocking call) and `titan-crash-*.dmp`. If Titan self-terminated after a 60 s freeze it says so in the report. Send the whole folder back for analysis.
+- **mpv's own log:** `%TEMP%\Titan\mpv-diag\mpv-*.log` (spawn arguments, decode errors, GPU init).
 
 - **"No video requests captured"** — the provider's page was slow or blocked. Retry, or switch source in the player's Source menu; check Settings → Diagnostics.
 - **Mapple unavailable** — Mapple needs the TMDB id (fetched automatically from Cinemeta) and is pickier about connections; Vidfast/Vidcore are more reliable.

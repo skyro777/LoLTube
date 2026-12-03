@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using Titan.Util;
@@ -23,8 +24,27 @@ public partial class App : Application
 
     public static string CacheRoot { get; } = Path.Combine(StorageRoot, "cache");
 
+    // v1.3.0: single instance — two Titan.exe processes would fight over the
+    // same settings/progress/log files and muddy every post-mortem.
+    private Mutex? _singleInstance;
+
     private void OnStartup(object? sender, StartupEventArgs e)
     {
+        try
+        {
+            _singleInstance = new Mutex(true, @"Local\Titan.SingleInstance", out var newInstance);
+            if (!newInstance)
+            {
+                AppLog.E("App", "second Titan instance blocked (another one is already running)");
+                Shutdown(0);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("App", "single-instance guard unavailable: " + ex.Message);
+        }
+
         try
         {
             DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -32,7 +52,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.2.0 — mpv spawn fix + airspace overlay)");
+            AppLog.I("App", "Titan starting (Titan v1.3.0 — UI-thread freeze fixes + hang watchdog)");
         }
         catch (Exception ex)
         {
@@ -56,6 +76,13 @@ public partial class App : Application
         {
             AppLog.W("App", "ui scale init: " + ex.Message);
         }
+
+        // v1.3.0: the hang watchdog — heartbeat on the Dispatcher, watcher on
+        // its own thread. Detects a UI freeze, writes a FATAL log line, a
+        // minidump of every thread, a FREEZE-REPORT.txt and (beyond 60 s)
+        // self-terminates so the user is never stuck with a dead window.
+        try { UiHangWatchdog.Install(); }
+        catch (Exception ex) { AppLog.W("App", "hang watchdog install failed: " + ex.Message); }
     }
 
     private void OnExit(object? sender, ExitEventArgs e)
@@ -142,6 +169,7 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         AppLog.E("App", "unhandled UI exception", e.Exception);
+        AppLog.FlushNow(); // v1.3.0 — persist immediately; a follow-up crash must not lose this
         // keep the app alive for recoverable UI faults — EXCEPT the HwndHost
         // build path: retrying BuildWindowCore forever is the v1.0.0 black-screen
         // storm, so the player surfaces its own failed-screen instead of letting
@@ -170,7 +198,8 @@ public partial class App : Application
                 {
                     MessageBox.Show(
                         "Titan hit a fatal error and must close.\n\n" + (ex?.Message ?? "unknown error") +
-                        "\n\nDetails are in the in-app Logs screen.",
+                        "\n\nFull details: " + Titan.Util.AppLog.FilePath +
+                        " (Settings → Diagnostics → Open logs folder)",
                         "Titan", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 catch { /* message box itself failing — nothing left to do */ }

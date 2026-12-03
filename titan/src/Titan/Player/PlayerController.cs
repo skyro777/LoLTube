@@ -327,7 +327,8 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     /// spawn + 5 s pipe wait now runs on a worker thread (it used to freeze the
     /// UI for the whole window whenever mpv was broken), and a previously-dead
     /// mpv is Respawned first so Retry actually works (it used to dead-loop
-    /// through the 15 s watchdog every time).</summary>
+    /// through the 15 s watchdog every time). v1.3.0: Attach is fully async
+    /// (async connect retries + async handshake — no Sleep loops).</summary>
     public bool AttachHwnd(IntPtr hwnd)
     {
         if (_disposed) return false;
@@ -340,10 +341,10 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             return true;
         }
         if (_mpv.NeedsRespawn) _mpv.Respawn();
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             var ok = false;
-            try { ok = _mpv.Attach(hwnd); }
+            try { ok = await _mpv.AttachAsync(hwnd).ConfigureAwait(false); }
             catch (Exception ex) { AppLog.E("Mpv", "attach failed", ex); }
             if (ok)
             {
@@ -1460,7 +1461,14 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
 
     /// <summary>Recovery: FULL rebuild — stop the proxy stream, re-MapUrl a
     /// fresh local stream (fresh pipeline), reload at the same position.
-    /// capHeight/safeMode drive the session cap and the 720 fail-safe.</summary>
+    /// capHeight/safeMode drive the session cap and the 720 fail-safe.
+    /// v1.3.0: the mpv respawn + spawn + pipe-connect + handshake now run on a
+    /// WORKER thread. This method is invoked from the recovery ladder with the
+    /// caller's context = the UI thread; v1.2.0 ran Respawn() (Kill +
+    /// WaitForExit) and Attach() (Process.Start + a 5 s Sleep connect loop + a
+    /// 3 s blocking handshake) INLINE on the Dispatcher — ~9.5 s of hard UI
+    /// freeze per attempt, re-entered by every ladder stage: the whole-app
+    /// freeze at "loading playback".</summary>
     private async Task FullRebuildAsync(int? capHeight, bool safeMode)
     {
         var stream = _currentStream;
@@ -1477,7 +1485,22 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
                 // refused while the dead process is still held — reset the host
                 // and spawn a fresh mpv instead.
                 _mpv.Respawn();
-                _mpv.Attach(_hwnd);
+                var attached = await Task.Run(() => _mpv.AttachAsync(_hwnd)).ConfigureAwait(true);
+                if (!attached)
+                {
+                    // The rebuild's spawn failed (mpv exited / pipe never came up).
+                    // Surface it on the Failed screen WITH the diagnostic summary
+                    // (exit code + mpv's own output tail) — do NOT fall through to
+                    // LoadAsync on a dead host, which would just re-enter the ladder.
+                    var why = "";
+                    try { why = _mpv.FailureSummary(); } catch { }
+                    if (why.Length > 600) why = why[..597] + "…";
+                    AppLog.E("Recovery", "rebuild attach failed" + (why.Length > 0 ? " — " + why : ""));
+                    Phase = PlayerPhase.Failed;
+                    ErrorMessage = "Player rebuild failed — " + why;
+                    RaiseChanged();
+                    return;
+                }
             }
             var local = _proxy.MapUrl(stream.Url, stream.Headers);
             _currentLocalUrl = local;

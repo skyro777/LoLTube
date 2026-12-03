@@ -43,9 +43,22 @@ public sealed class MpvHost : IDisposable
     private const string Tag = "Mpv";
     private const int CommandTimeoutMs = 3000;
     private const int AttachTimeoutMs = 5000;
+    // v1.3.0: hard cap for the pipe WRITE itself. v1.2.0 did a synchronous
+    // pipe.Write on the CALLING thread (often the UI thread) under _sendLock —
+    // a Win32 WriteFile with NO timeout. If mpv's IPC reader stalls (GPU/driver
+    // init hang, loader dialog), that write blocks forever while holding the
+    // lock, and the whole app freezes at "loading playback" with the loading
+    // screen up. Writes are now async with this cap; a stall marks the pipe
+    // dead instead of freezing the caller.
+    private const int WriteTimeoutMs = 2500;
 
     private readonly SynchronizationContext? _sync = SynchronizationContext.Current;
+    // v1.3.0: _sendLock guards ONLY the _pending bookkeeping (never held across
+    // I/O). Pipe writes are serialized by _writeGate (SemaphoreSlim, async,
+    // timeout-bounded) so no caller — least of all the UI thread — ever blocks
+    // inside WriteFile.
     private readonly object _sendLock = new();
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private Process? _proc;
     private NamedPipeClientStream? _pipe;
@@ -115,8 +128,12 @@ public sealed class MpvHost : IDisposable
             (15, "video-bitrate"), (16, "video-params"),
         };
 
-    /// <summary>Spawn mpv, wait for the pipe, run the hello handshake, observe properties.</summary>
-    public bool Attach(IntPtr hwnd)
+    /// <summary>Spawn mpv, wait for the pipe, run the hello handshake, observe
+    /// properties. Fully asynchronous: the connect retries and the handshake
+    /// never block a thread in a Sleep loop (v1.3.0 — this used to burn the
+    /// calling thread for the full 5 s budget). Call from a worker context
+    /// (Task.Run) — never the UI thread.</summary>
+    public async Task<bool> AttachAsync(IntPtr hwnd)
     {
         if (_proc != null)
         {
@@ -166,8 +183,10 @@ public sealed class MpvHost : IDisposable
                     "--idle=yes",
                     "--no-border",
                     "--keepaspect=yes",
-                    "--hwdec=auto",
-                    "--vo=gpu-next,gpu",   // gpu-next first, classic gpu as exotic-GPU fallback
+                    "--hwdec=auto-safe",           // safe interop paths only (auto = driver-buggy copy modes allowed)
+                    // classic gpu VO first: the most battle-tested --wid embedding
+                    // path; gpu-next (newer, heavier init) as the fallback.
+                    "--vo=gpu,gpu-next",
                     // Render via Direct3D 11 — universally present on Win10/11.
                     // Never ask for Vulkan: some GPU drivers don't ship the
                     // Vulkan runtime (vulkan-1.dll); with d3d11 pinned the
@@ -242,7 +261,7 @@ public sealed class MpvHost : IDisposable
         AppLog.I(Tag, $"mpv spawned (pid {_proc.Id}) on pipe {_pipeName}");
 
         // Connect the IPC pipe (mpv creates it after process init).
-        if (!ConnectPipe(AttachTimeoutMs))
+        if (!await ConnectPipeAsync(AttachTimeoutMs).ConfigureAwait(false))
         {
             AppLog.E(Tag, $"IPC pipe connect failed within {AttachTimeoutMs / 1000} s");
             try
@@ -264,7 +283,8 @@ public sealed class MpvHost : IDisposable
                     AppLog.E(Tag, "mpv alive but pipe never appeared — blocked by a system error dialog or hung at init");
             }
             catch { }
-            KillProcess();
+            try { KillProcess(); }
+            catch { }
             Post(() => InitFailed?.Invoke());
             return false;
         }
@@ -273,11 +293,11 @@ public sealed class MpvHost : IDisposable
         _readerThread = new Thread(ReadLoop) { IsBackground = true, Name = "titan-mpv-ipc" };
         _readerThread.Start();
 
-        var hello = CommandAsync(CommandTimeoutMs, "get_property", "mpv-version").GetAwaiter().GetResult();
+        var hello = await CommandAsync(CommandTimeoutMs, "get_property", "mpv-version").ConfigureAwait(false);
         if (hello == null)
         {
             AppLog.E(Tag, "mpv IPC handshake failed (no version reply)");
-            KillProcess();
+            try { KillProcess(); } catch { }
             Post(() => InitFailed?.Invoke());
             return false;
         }
@@ -394,11 +414,10 @@ public sealed class MpvHost : IDisposable
         }
     }
 
-    /// <summary>
-    /// Reset the host so a fresh <see cref="Attach"/> can spawn a brand-new mpv
-    /// process. Used by the controller's full rebuild after mpv died mid-playback
-    /// (Attach refuses a second call while the dead _proc is still held — this
-    /// clears it, plus the one-shot IPC state).
+    /// <summary>Reset the host so a fresh <see cref="AttachAsync"/> can spawn a
+    /// brand-new mpv process. Used by the controller's full rebuild after mpv
+    /// died mid-playback (Attach refuses a second call while the dead _proc is
+    /// still held — this clears it, plus the one-shot IPC state).
     /// </summary>
     public void Respawn()
     {
@@ -449,7 +468,7 @@ public sealed class MpvHost : IDisposable
 
     private int _voDrops; // observation 13's value while 14 arrives
 
-    private bool ConnectPipe(int totalTimeoutMs)
+    private async Task<bool> ConnectPipeAsync(int totalTimeoutMs)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(totalTimeoutMs);
         while (DateTime.UtcNow < deadline && !_disposing)
@@ -467,7 +486,11 @@ public sealed class MpvHost : IDisposable
             }
             try
             {
-                p.Connect(150);
+                // v1.3.0: async connect + async backoff — the v1.2.0 Connect(150)
+                // + Thread.Sleep(100) loop burned the calling thread for the whole
+                // 5 s budget; when that caller was the UI thread (FullRebuildAsync
+                // recovery path) the app visibly froze at "loading playback".
+                await p.ConnectAsync(150).ConfigureAwait(false);
                 _pipe = p;
                 _reader = new StreamReader(p, new UTF8Encoding(false));
                 return true;
@@ -475,7 +498,7 @@ public sealed class MpvHost : IDisposable
             catch (TimeoutException) { p.Dispose(); }
             catch (IOException) { p.Dispose(); }              // pipe not there yet
             catch (Exception) { p.Dispose(); }
-            Thread.Sleep(100);
+            await Task.Delay(100).ConfigureAwait(false);
         }
         return false;
     }
@@ -754,7 +777,39 @@ public sealed class MpvHost : IDisposable
         var payload = BuildCommandLine(id, args);
         try
         {
-            lock (_sendLock) pipe.Write(payload, 0, payload.Length);
+            // v1.3.0 — THE freeze fix. v1.2.0 executed this write synchronously
+            // on the CALLING thread under _sendLock; every command prologue
+            // (loadfile, set_property, seek…) from a UI-thread continuation
+            // performed an unbounded blocking WriteFile. If mpv's IPC thread
+            // stalls (GPU init, driver hang, loader dialog) the UI thread froze
+            // FOREVER holding the lock — the entire-app freeze at "loading
+            // playback". Now: async write, timeout-bounded, on a semaphore; a
+            // stalled write marks the pipe dead and every caller gets a clean
+            // failure instead of a frozen window.
+            var entered = await _writeGate.WaitAsync(TimeSpan.FromMilliseconds(WriteTimeoutMs)).ConfigureAwait(false);
+            if (!entered)
+            {
+                AppLog.W(Tag, $"IPC write gate contention — dropping {Describe(args)}");
+                lock (_sendLock) _pending.Remove(id);
+                return null;
+            }
+            try
+            {
+                var write = pipe.WriteAsync(payload, 0, payload.Length);
+                var completedWrite = await Task.WhenAny(write, Task.Delay(WriteTimeoutMs)).ConfigureAwait(false);
+                if (completedWrite != write)
+                {
+                    AppLog.E(Tag, $"IPC write stalled >{WriteTimeoutMs} ms (mpv not draining the pipe) — marking IPC dead: {Describe(args)}");
+                    MarkDead();
+                    Post(() => ErrorObserved?.Invoke(new TimeoutException("mpv IPC write stalled")));
+                    return null;
+                }
+                await write.ConfigureAwait(false); // surface write faults
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
         }
         catch (Exception ex)
         {
@@ -936,8 +991,13 @@ public sealed class MpvHost : IDisposable
         try { _pipe?.Dispose(); } catch { }
         try
         {
+            // v1.3.0: Kill only — NO WaitForExit. TerminateProcess returns
+            // immediately; the old _proc.WaitForExit(1500) ran on the CALLING
+            // thread (UI thread via the recovery ladder's Respawn) — a 1.5 s
+            // hard freeze per rebuild attempt. Reaping is guaranteed by the
+            // kill-on-close job object; the Exited handler records the code
+            // whenever the async callbacks still fire.
             if (_proc is { HasExited: false }) _proc.Kill();
-            if (_proc != null) _proc.WaitForExit(1500);
         }
         catch { }
     }
@@ -950,6 +1010,7 @@ public sealed class MpvHost : IDisposable
         try { _reader?.Dispose(); } catch { }
         try { _pipe?.Dispose(); } catch { }
         try { _proc?.Dispose(); } catch { }
+        try { _writeGate.Dispose(); } catch { }
         _dead = true;
     }
 
