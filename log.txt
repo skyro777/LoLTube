@@ -1,55 +1,233 @@
-[20:54:05.314] [I/App] Titan starting (Titan v1.1.0)
-[20:54:08.978] [I/Home] catalog genre=2026.json → 50…  [repeated ×4 within 10 s]
-[20:54:09.024] [I/Home] catalog top.json → 50…  [repeated ×5 within 10 s]
-[20:54:09.051] [I/Home] catalog imdbRating.json → 49…  [repeated ×2 within 10 s]
-[20:54:09.140] [I/UiScale] interface scale → 130% (manual)
-==== Titan 1.1.0 session start 2026-12-02 20:54:09 ==== | Microsoft Windows NT 10.0.22621.0 x64 | CLR 8.0.34 | CPU threads 4, RAM 8077 MB | screens 1920x1080* | UI scale 130%
-[20:54:09.829] [I/Home] catalog imdbRating.json → 50…  [repeated ×2 within 10 s]
-[20:54:10.747] [I/Home] grid Movie/- → 50 items, done=False
-[20:54:11.983] [I/Home] refresh complete…  [repeated ×2 within 10 s]
-[20:54:12.992] [I/Home] catalog skip=50.json → 50
-[20:54:13.032] [I/Home] grid Movie/- → 100 items, done=False
-[20:54:45.955] [I/Home] catalog imdbRating.json → 49
-[20:54:46.770] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
-[20:54:47.169] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
-[20:54:47.423] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
-[20:54:47.424] [I/Player] controller created (phase Idle)
-[20:54:47.426] [I/UI] player phase → LoadingMeta
-[20:54:48.198] [I/Resolver] === Vidcore: https://vidcore.io/movie/tt33764258
-[20:54:48.404] [I/Harvest] WebView2 environment ready (C:\Users\USER\AppData\Local\Titan\webview2)
-[20:54:48.432] [I/UI] player phase → Resolving
-[20:54:48.689] [I/Home] catalog imdbRating.json → 50
-[20:54:49.234] [I/Home] refresh complete
-[20:54:58.189] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796246697.4.ES53q_TpKU
-[20:55:01.627] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17962
-[20:55:02.608] [I/Harvest] captured 28 subtitle track(s) from page
-[20:55:02.610] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
-[20:55:02.978] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidcore.io/)
-[20:55:02.979] [I/Subs] IMMEDIATE subtitle downloaded: 117433b "English" (fresh-token, site's own pick)
-[20:55:04.936] [I/Verify] [Vidcore] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
-[20:55:06.238] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
-[20:55:06.240] [I/Ladder] 4K 2160p decodable — full quality enabled
-[20:55:06.420] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
-[20:55:06.434] [I/Proxy] buffer engine listening on 127.0.0.1:51748 (profile Deep)
-[20:55:06.436] [I/Proxy] buffer profile -> Deep (45-120 s targets)
-[20:55:06.437] [I/Proxy] quality policy -> Max
-[20:55:06.437] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
-[20:55:06.438] [I/UI] player phase → Preparing
-[20:55:06.525] [I/Mpv] mpv spawned (pid 6616) on pipe titanmpv-0d1b4bc418674e2aa332f1eb533d10ae
-[20:55:11.595] [E/Mpv] IPC pipe connect failed within 5 s
-[20:55:11.596] [E/Mpv] mpv exited during init (code 1) — broken mpv folder or missing DLL dependency (e.g. vulkan-1.dll)
-[20:55:11.596] [I/UI] mpv panel attached to controller
-[20:55:11.596] [E/Mpv] mpv init failed
-[20:55:11.596] [E/Player] playback error: mpv init failed
-[20:55:11.597] [I/Recovery] stage 1: re-preparing at position
-[20:55:21.438] [E/Mpv] attach never happened within 15 s — failing playback
-[20:55:21.439] [I/Proxy] quality policy -> Max
-[20:55:21.439] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
-[20:55:21.443] [I/UI] player phase → Failed
-[20:56:15.124] [I/Player] controller released (playback stopped, progress saved, settings flushed)
-[20:56:15.124] [I/UI] player torn down
-[20:56:16.259] [I/Home] catalog top.json → 50  ×2
-[20:56:16.459] [I/Home] catalog genre=2026.json → 50  ×2
-[20:56:16.495] [I/Home] catalog imdbRating.json → 49
-[20:56:17.566] [I/Home] catalog imdbRating.json → 50
-[20:56:17.877] [I/Home] refresh complete
+[08:54:22.913] [I/App] Titan starting (Titan v1.3.0 — UI-thread freeze fixes + hang watchdog)
+[08:54:23.537] [I/UiScale] interface scale → 125% (auto)
+==== Titan 1.3.0 session start 2026-12-03 08:54:23 ==== | Microsoft Windows NT 10.0.26100.0 x64 | CLR 8.0.34 | CPU threads 4, RAM 16378 MB | screens 1920x1080* | UI scale 125%
+[08:54:23.543] [I/Watchdog] UI hang watchdog armed (freeze >10s → dump + report; >60s → self-exit)
+[08:54:23.633] [I/Home] catalog top.json → 50…  [repeated ×5 within 10 s]
+[08:54:23.638] [I/Home] catalog genre=2026.json → 50…  [repeated ×4 within 10 s]
+[08:54:23.655] [I/Home] catalog imdbRating.json → 49…  [repeated ×2 within 10 s]
+[08:54:23.677] [I/Home] catalog imdbRating.json → 50…  [repeated ×2 within 10 s]
+[08:54:23.768] [W/Images] decode failed (19562 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.768] [W/Images] decode failed (16246 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.768] [W/Images] decode failed (12434 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×7 within 10 s]
+[08:54:23.771] [W/Images] decode failed (26218 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.773] [W/Images] decode failed (27946 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×6 within 10 s]
+[08:54:23.778] [W/Images] decode failed (28080 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.786] [W/Images] decode failed (8608 bytes): No imaging component suitable to complete this operation was found…  [repeated ×5 within 10 s]
+[08:54:23.790] [W/Images] decode failed (18948 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.796] [W/Images] decode failed (28800 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.801] [W/Images] decode failed (27262 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.803] [W/Images] decode failed (23200 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.807] [W/Images] decode failed (23482 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.807] [W/Images] decode failed (38574 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.808] [W/Images] decode failed (24862 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×6 within 10 s]
+[08:54:23.811] [W/Images] decode failed (16450 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.824] [W/Images] decode failed (25376 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.824] [W/Images] decode failed (33234 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.833] [W/Images] decode failed (26080 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.835] [W/Images] decode failed (41732 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.844] [W/Images] decode failed (21210 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.847] [W/Images] decode failed (24418 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.848] [W/Images] decode failed (43616 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.850] [W/Images] decode failed (26106 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.852] [W/Images] decode failed (31984 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×5 within 10 s]
+[08:54:23.854] [W/Images] decode failed (34634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.857] [W/Images] decode failed (27046 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.862] [W/Images] decode failed (18986 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.862] [W/Images] decode failed (42634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.864] [W/Images] decode failed (43706 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.865] [W/Images] decode failed (29764 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.868] [W/Images] decode failed (22906 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×6 within 10 s]
+[08:54:23.872] [W/Images] decode failed (43186 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.880] [W/Images] decode failed (40908 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.884] [W/Images] decode failed (34550 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.884] [W/Images] decode failed (27314 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.887] [W/Images] decode failed (23384 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.891] [W/Images] decode failed (22580 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.894] [W/Images] decode failed (36620 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.895] [W/Images] decode failed (28214 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.895] [W/Images] decode failed (29300 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.897] [W/Images] decode failed (29398 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.899] [W/Images] decode failed (44634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.899] [W/Images] decode failed (18304 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:54:23.906] [I/Home] refresh complete…  [repeated ×2 within 10 s]
+[08:54:24.005] [W/Images] decode failed (27524 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.006] [W/Images] decode failed (37946 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.007] [W/Images] decode failed (25358 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.009] [W/Images] decode failed (23150 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.009] [W/Images] decode failed (35012 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.014] [W/Images] decode failed (22348 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.020] [W/Images] decode failed (36088 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.038] [W/Images] decode failed (45946 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.041] [W/Images] decode failed (26932 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.045] [W/Images] decode failed (32662 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.046] [W/Images] decode failed (35206 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.046] [W/Images] decode failed (36730 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.053] [W/Images] decode failed (27210 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.054] [W/Images] decode failed (8350 bytes): No imaging component suitable to complete this operation was found…  [repeated ×2 within 10 s]
+[08:54:24.054] [W/Images] decode failed (26740 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.055] [W/Images] decode failed (40042 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.055] [W/Images] decode failed (38130 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.056] [W/Images] decode failed (19398 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.062] [I/Home] grid Movie/- → 50 items, done=False
+[08:54:24.371] [I/Home] catalog skip=50.json → 50
+[08:54:24.678] [W/Images] decode failed (24284 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.686] [W/Images] decode failed (21066 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.687] [W/Images] decode failed (29016 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.691] [W/Images] decode failed (18844 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.695] [W/Images] decode failed (38538 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.708] [W/Images] decode failed (9720 bytes): No imaging component suitable to complete this operation was found…  [repeated ×2 within 10 s]
+[08:54:24.717] [W/Images] decode failed (24560 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.718] [W/Images] decode failed (9526 bytes): No imaging component suitable to complete this operation was found…  [repeated ×2 within 10 s]
+[08:54:24.730] [W/Images] decode failed (22476 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.735] [W/Images] decode failed (34854 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.739] [W/Images] decode failed (25178 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.739] [W/Images] decode failed (25426 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.739] [W/Images] decode failed (26988 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.740] [W/Images] decode failed (20038 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.740] [W/Images] decode failed (25146 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.752] [W/Images] decode failed (27166 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.753] [W/Images] decode failed (37486 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.759] [W/Images] decode failed (46192 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.762] [W/Images] decode failed (36550 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:24.766] [I/Home] grid Movie/- → 100 items, done=False
+[08:54:33.890] [W/Images] decode failed (21554 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:37.145] [I/Proxy] media cache at C:\Users\Skyro\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
+[08:54:37.145] [I/Player] controller created (phase Idle)
+[08:54:37.148] [I/UI] player phase → LoadingMeta
+[08:54:37.334] [I/UI] player overlay layer active — chrome renders above the mpv surface (airspace fix)
+[08:54:37.341] [I/Resolver] === Vidcore: https://vidcore.io/movie/tt33764258
+[08:54:37.454] [I/Harvest] WebView2 environment ready (C:\Users\Skyro\AppData\Local\Titan\webview2)
+[08:54:37.465] [I/UI] player phase → Resolving
+[08:54:40.327] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796309680.4.2hRH0HBhhX
+[08:54:40.598] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17963
+[08:54:41.717] [I/Harvest] captured 28 subtitle track(s) from page
+[08:54:41.720] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
+[08:54:41.760] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidcore.io/)
+[08:54:41.761] [I/Subs] IMMEDIATE subtitle downloaded: 117433b "English" (fresh-token, site's own pick)
+[08:54:42.427] [I/Harvest] page reports playback started
+[08:54:44.066] [I/Verify] [Vidcore] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
+[08:54:44.362] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
+[08:54:44.363] [I/Ladder] 4K 2160p decodable — full quality enabled
+[08:54:44.412] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[08:54:44.422] [I/Proxy] buffer engine listening on 127.0.0.1:65085 (profile Deep)
+[08:54:44.425] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[08:54:44.425] [I/Proxy] quality policy -> Auto
+[08:54:44.426] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[08:54:44.427] [I/UI] player phase → Preparing
+[08:54:44.427] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
+[08:54:44.429] [I/Mpv] mpv diag log: C:\Users\Skyro\AppData\Local\Temp\1\Titan\mpv-diag\mpv-titanmpv-2368f28968124b2ba6c8831eaffd4469.log
+[08:54:44.444] [I/Mpv] mpv spawned (pid 12524) on pipe titanmpv-2368f28968124b2ba6c8831eaffd4469
+[08:54:44.506] [W/Images] decode failed (70064 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:46.992] [E/Mpv] IPC write stalled >2500 ms (mpv not draining the pipe) — marking IPC dead: get_property,mpv-version
+[08:54:46.995] [E/Mpv] mpv IPC handshake failed (no version reply)
+[08:54:47.005] [E/Mpv] mpv process exited unexpectedly (code -1 (unspecified mpv failure)) — mpv output: 
+[08:54:47.005] [W/Mpv] engine fault observed: mpv IPC write stalled
+[08:54:47.005] [E/Mpv] mpv init failed — mpv exited with code -1 (unspecified mpv failure)
+[08:54:47.005] [I/UI] player phase → Failed
+[08:54:51.514] [W/Images] decode failed (21554 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:54:59.428] [I/Proxy] quality policy -> Auto
+[08:54:59.428] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[08:55:00.242] [I/Resolver] === Vidfast: https://vidfast.vc/movie/tt33764258
+[08:55:00.305] [I/UI] player phase → Resolving
+[08:55:03.305] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796309703.4.G4rX5ditB_
+[08:55:03.604] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17963
+[08:55:04.663] [I/Harvest] captured 28 subtitle track(s) from page
+[08:55:04.666] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
+[08:55:04.712] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidfast.vc/)
+[08:55:04.712] [I/Subs] IMMEDIATE subtitle downloaded: 117433b "English" (fresh-token, site's own pick)
+[08:55:05.251] [I/Harvest] page reports playback started
+[08:55:06.911] [I/Verify] [Vidfast] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
+[08:55:07.108] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
+[08:55:07.108] [I/Ladder] 4K 2160p decodable — full quality enabled
+[08:55:07.126] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[08:55:07.184] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[08:55:07.192] [I/UI] player phase → Preparing
+[08:55:07.192] [E/App] unobserved task exception | AggregateException: A Task's exception(s) were not observed either by…  [repeated ×2 within 10 s]
+[08:55:07.193] [I/Mpv] mpv host reset for respawn
+[08:55:07.193] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
+[08:55:07.194] [I/Mpv] mpv diag log: C:\Users\Skyro\AppData\Local\Temp\1\Titan\mpv-diag\mpv-titanmpv-389785676f5c41279f2e4991e007b05b.log
+[08:55:07.202] [I/Mpv] mpv spawned (pid 9304) on pipe titanmpv-389785676f5c41279f2e4991e007b05b
+[08:55:09.956] [E/Mpv] IPC write stalled >2500 ms (mpv not draining the pipe) — marking IPC dead: get_property,mpv-version
+[08:55:09.956] [E/Mpv] mpv IPC handshake failed (no version reply)
+[08:55:09.956] [W/Mpv] engine fault observed: mpv IPC write stalled
+[08:55:09.963] [E/Mpv] mpv process exited unexpectedly (code -1 (unspecified mpv failure)) — mpv output: 
+[08:55:09.963] [E/Mpv] mpv init failed — mpv exited with code -1 (unspecified mpv failure)
+[08:55:09.969] [I/UI] player phase → Failed
+[08:55:13.556] [I/Player] WebView fallback: Vidfast (https://vidfast.vc/movie/tt33764258)
+[08:55:13.556] [I/UI] player phase → WebViewFallback
+[08:55:13.562] [I/UI] WebView fallback active
+[08:55:16.569] [I/WebViewPlayer] stream candidate captured [m3u8] — native upgrade path…  [repeated ×2 within 10 s]
+[08:55:18.099] [I/WebViewPlayer] site subtitle captured (117433b) — native upgrade path
+[08:55:22.184] [I/Proxy] quality policy -> Auto
+[08:55:22.184] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[08:55:40.531] [W/Images] decode failed (70064 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:47.532] [W/Images] decode failed (21554 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.454] [I/Player] controller released (playback stopped, progress saved, settings flushed)
+[08:55:57.454] [I/UI] player torn down
+[08:55:57.566] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
+[08:55:57.567] [I/Home] catalog imdbRating.json → 49
+[08:55:57.567] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
+[08:55:57.586] [I/Home] catalog imdbRating.json → 50
+[08:55:57.612] [W/Images] decode failed (19562 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.613] [W/Images] decode failed (12434 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.613] [W/Images] decode failed (16246 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.614] [W/Images] decode failed (26218 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.615] [W/Images] decode failed (27946 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:55:57.615] [W/Images] decode failed (28080 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.616] [W/Images] decode failed (8608 bytes): No imaging component suitable to complete this operation was found…  [repeated ×2 within 10 s]
+[08:55:57.617] [W/Images] decode failed (18948 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.617] [W/Images] decode failed (28800 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.620] [W/Images] decode failed (27262 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.620] [W/Images] decode failed (23200 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.621] [W/Images] decode failed (24862 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:55:57.621] [W/Images] decode failed (23482 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:55:57.621] [W/Images] decode failed (38574 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.622] [W/Images] decode failed (16450 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.623] [W/Images] decode failed (25376 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:55:57.623] [W/Images] decode failed (33234 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.626] [W/Images] decode failed (26080 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.626] [W/Images] decode failed (41732 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.627] [W/Images] decode failed (21210 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.628] [W/Images] decode failed (24418 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.628] [W/Images] decode failed (43616 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.629] [W/Images] decode failed (26106 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.629] [W/Images] decode failed (31984 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.632] [W/Images] decode failed (34634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.632] [W/Images] decode failed (27046 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.633] [W/Images] decode failed (18986 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.633] [W/Images] decode failed (42634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.634] [W/Images] decode failed (43706 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.634] [W/Images] decode failed (29764 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.635] [W/Images] decode failed (22906 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×3 within 10 s]
+[08:55:57.636] [W/Images] decode failed (43186 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.639] [W/Images] decode failed (40908 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.640] [W/Images] decode failed (34550 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.640] [W/Images] decode failed (27314 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.641] [W/Images] decode failed (23384 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.642] [W/Images] decode failed (22580 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.643] [W/Images] decode failed (36620 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.643] [W/Images] decode failed (28214 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.645] [W/Images] decode failed (29300 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.646] [W/Images] decode failed (29398 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.647] [W/Images] decode failed (44634 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.649] [W/Images] decode failed (18304 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:55:57.650] [I/Home] refresh complete
+[08:56:12.349] [E/App] unobserved task exception | AggregateException: A Task's exception(s) were not observed either by…  [repeated ×2 within 10 s]
+[08:56:15.542] [W/Images] decode failed (70064 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:56:19.185] [I/UI] copied 216 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:56:21.508] [I/UI] copied 217 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:56:22.542] [W/Images] decode failed (21554 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:57:10.918] [I/UI] copied 219 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:11.552] [W/Images] decode failed (70064 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:57:11.892] [I/UI] copied 221 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.383] [I/UI] copied 222 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.408] [I/UI] copied 223 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.434] [I/UI] copied 224 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.458] [I/UI] copied 225 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.490] [I/UI] copied 226 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:13.613] [I/UI] copied 227 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:18.548] [W/Images] decode failed (21554 bytes): No imaging component suitable to complete this operation was foun…  [repeated ×2 within 10 s]
+[08:57:44.774] [I/UI] copied 229 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:47.169] [I/UI] copied 230 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:47.192] [I/UI] copied 231 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
+[08:57:47.221] [I/UI] copied 232 log lines to clipboard (file: C:\Users\Skyro\AppData\Local\Titan\logs)
