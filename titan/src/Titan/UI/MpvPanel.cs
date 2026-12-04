@@ -49,6 +49,17 @@ public class MpvPanel : HwndHost
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr DefWindowProcW(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+    // v1.4.1 — the surface ground-truth re-assert (see SyncBoundsToLayout).
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr hWndParent, IntPtr hWndChildAfter, string? lpszClass, string? lpszWindow);
+
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOOWNERZORDER = 0x0200;
+
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClassW(ref WNDCLASS lpWndClass);
 
@@ -85,10 +96,16 @@ public class MpvPanel : HwndHost
             // A local (non-CS_GLOBALCLASS) class is keyed by (hInstance, name) —
             // CreateWindowEx MUST pass the same instance handle used at
             // RegisterClass time, or the lookup fails (ERROR_CANNOT_FIND 1407).
+            // v1.4.1: the size must be PHYSICAL pixels — CreateWindowEx takes
+            // device units, ActualWidth/Height are WPF DIPs (the "sized in
+            // logical units" class of bug: at 130% scale a DIP-sized child
+            // covers only 77% of the slot; the exposed remainder paints the
+            // class brush black — the field-reported bottom band).
+            var (w, h) = PhysicalSize();
             _hwnd = CreateWindowEx(
                 0, ClassName, "",
                 WS_CHILD | WS_VISIBLE,
-                0, 0, (int)ActualWidth > 0 ? (int)ActualWidth : 320, (int)ActualHeight > 0 ? (int)ActualHeight : 240,
+                0, 0, w, h,
                 parentOverride.Handle, IntPtr.Zero, UiScale.ExeModuleHandle, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero)
             {
@@ -108,10 +125,11 @@ public class MpvPanel : HwndHost
         {
             try
             {
+                var (w, h) = PhysicalSize();
                 _hwnd = CreateWindowEx(
                     0, "STATIC", "",
                     WS_CHILD | WS_VISIBLE,
-                    0, 0, (int)ActualWidth > 0 ? (int)ActualWidth : 320, (int)ActualHeight > 0 ? (int)ActualHeight : 240,
+                    0, 0, w, h,
                     parentOverride.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
                 if (_hwnd != IntPtr.Zero)
                     AppLog.W("UI", "MpvPanel fell back to a STATIC-class window (class build failed above)");
@@ -130,6 +148,86 @@ public class MpvPanel : HwndHost
                 "MpvPanel could not create the mpv child window (see Logs screen).");
         }
         return new HandleRef(this, _hwnd);
+    }
+
+    /// <summary>The element's size in PHYSICAL pixels (DIPs × the current device
+    /// transform). Falls back to 320×240 before the first measure/arrange.</summary>
+    private (int w, int h) PhysicalSize()
+    {
+        double m11 = 1.0, m22 = 1.0;
+        try
+        {
+            var src = PresentationSource.FromVisual(this);
+            if (src?.CompositionTarget != null)
+            {
+                var m = src.CompositionTarget.TransformToDevice;
+                if (m.M11 > 0) m11 = m.M11;
+                if (m.M22 > 0) m22 = m.M22;
+            }
+        }
+        catch { }
+        var w = (int)Math.Round(Math.Max(1, ActualWidth) * m11);
+        var h = (int)Math.Round(Math.Max(1, ActualHeight) * m22);
+        if (w < 1 || h < 1) { w = 320; h = 240; }
+        return (w, h);
+    }
+
+    /// <summary>v1.4.1 — the surface GROUND-TRUTH re-assert. WPF's HwndHost
+    /// layout normally repositions the hosted child, but state transitions
+    /// (maximize / app-fullscreen / restore, DPI changes, mid-transition
+    /// layout races) can leave the child HWND at a stale rect — and mpv's own
+    /// grandchild (the ACTUAL video surface, a WS_CHILD of this HWND) re-syncs
+    /// only via its EVENT_OBJECT_LOCATIONCHANGE hook on THIS window. An explicit
+    /// SetWindowPos to the element's current physical rect both fixes the rect
+    /// deterministically AND fires that event, so the video re-covers its
+    /// parent. Callers: SizeChanged (auto, below) and PlayerView on every
+    /// Window.StateChanged / DpiChanged. Also re-covers any existing grandchild
+    /// directly (mpv's window) — belt and braces if the hook path is dead.</summary>
+    public void SyncBoundsToLayout()
+    {
+        var hwnd = _hwnd;
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            var win = Window.GetWindow(this);
+            if (win == null) return;
+            Point rel; // element origin in the window's DIP space
+            try { rel = TransformToAncestor(win).Transform(new Point(0, 0)); }
+            catch { rel = new Point(0, 0); } // detached mid-teardown — skip
+            double m11 = 1.0, m22 = 1.0;
+            try
+            {
+                var src = PresentationSource.FromVisual(win) ?? PresentationSource.FromVisual(this);
+                if (src?.CompositionTarget?.TransformToDevice is { } m)
+                {
+                    if (m.M11 > 0) m11 = m.M11;
+                    if (m.M22 > 0) m22 = m.M22;
+                }
+            }
+            catch { }
+            var x = (int)Math.Round(rel.X * m11);
+            var y = (int)Math.Round(rel.Y * m22);
+            var w = (int)Math.Round(Math.Max(1, ActualWidth) * m11);
+            var h = (int)Math.Round(Math.Max(1, ActualHeight) * m22);
+            if (w < 1 || h < 1) return;
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+            // mpv's own child window (class "mpv") must cover this HWND fully —
+            // resize it directly if present (idempotent with mpv's own hook).
+            try
+            {
+                var child = FindWindowExW(hwnd, IntPtr.Zero, null, null);
+                while (child != IntPtr.Zero)
+                {
+                    SetWindowPos(child, IntPtr.Zero, 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+                    child = FindWindowExW(hwnd, child, null, null);
+                }
+            }
+            catch { }
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("UI", "MpvPanel bounds sync failed: " + ex.Message);
+        }
     }
 
     private static void EnsureClass()
@@ -180,5 +278,15 @@ public class MpvPanel : HwndHost
         // Fill parent with black until mpv paints (window class brush is black too).
         dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new Rect(0, 0, ActualWidth, ActualHeight));
         base.OnRender(dc);
+    }
+
+    static MpvPanel()
+    {
+        // v1.4.1: element-level size changes re-assert the HWND's physical rect.
+        // WPF's HwndHost layout covers the common path; this closes the gap
+        // when layout-only transitions (maximize/restore/DPI) re-measure the
+        // element without re-parenting, and fires mpv's parent-tracking event.
+        EventManager.RegisterClassHandler(typeof(MpvPanel), SizeChangedEvent,
+            new SizeChangedEventHandler((s, _) => (s as MpvPanel)?.SyncBoundsToLayout()));
     }
 }

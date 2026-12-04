@@ -1133,10 +1133,21 @@ public sealed class MpvHost : IDisposable
     /// <summary>Load a URL, optionally starting at a position (0 = from the beginning).</summary>
     public async Task<bool> LoadAsync(string url, double startAtSec)
     {
-        var args = new List<object?> { "loadfile", url, "replace" };
+        // v1.4.1 — THE reconnect killer, fixed. mpv ≥ 0.38 changed the command
+        // signature to: loadfile <url> [<flags> [<index> [<options>]]]. v1.4.0
+        // sent ["loadfile", url, "replace", "start=+0.083"] — the 4th element
+        // landed in the INTEGER <index> slot, mpv replied
+        // {"error":"invalid parameter"} for EVERY load that carried a position
+        // (mpv#14077): all watchdog reconnects, every resume-from-progress, every
+        // provider switch at position. Correct wire (options values must be
+        // STRINGS): ["loadfile", url, "replace", -1, {"start":"+0.083"}].
+        var args = new List<object?> { "loadfile", url, "replace", -1 };
         if (startAtSec > 0)
         {
-            args.Add($"start=+{startAtSec.ToString("0.###", CultureInfo.InvariantCulture)}");
+            args.Add(new Dictionary<string, string>
+            {
+                ["start"] = "+" + startAtSec.ToString("0.###", CultureInfo.InvariantCulture),
+            });
         }
         var ok = await CommandAsync(CommandTimeoutMs, args.ToArray()).ConfigureAwait(false);
         if (ok != null)

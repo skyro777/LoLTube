@@ -1552,6 +1552,18 @@ public partial class PlayerView : UserControl, INavigationAware
                 _overlayWindow = win;
                 win.LocationChanged += OnOverlayWindowMoved;
                 win.SizeChanged += OnOverlayWindowMoved;
+                // v1.4.1 — THE maximized/fullscreen fix. StateChanged was never
+                // hooked: entering maximize or app-fullscreen (WindowStyle.None +
+                // Maximized) fired SizeChanged only sometimes (a style-only swap
+                // keeps the outer size — no event), a mid-transition overlay sync
+                // could fall to the DIP-based legacy path, and the popup ended
+                // stale/misplaced: pointer events over the video went straight to
+                // the mpv child HWND (airspace), the auto-hidden controls could
+                // NEVER be re-shown by mouse, and the mpv surface kept a stale
+                // rect (the field-reported left-band + invisible-controls state).
+                // The re-sync now runs AFTER each transition settles, and the
+                // video surface re-asserts its physical bounds alongside it.
+                win.StateChanged += OnOverlayWindowStateChanged;
             }
             // v1.4.0: DPI changes — an open popup suppresses WM_DPICHANGED
             // (WPF marks it handled when IsOpen), so watch the window's own
@@ -1586,7 +1598,32 @@ public partial class PlayerView : UserControl, INavigationAware
     private Window? _overlayWindow;
     private HwndSource? _overlayHwndSource;
     private void OnOverlayWindowMoved(object? sender, EventArgs e) => SyncOverlaySize();
-    private void OnOverlayDpiChanged(object? sender, HwndDpiChangedEventArgs e) => SyncOverlaySize();
+    private void OnOverlayDpiChanged(object? sender, HwndDpiChangedEventArgs e)
+    {
+        SyncOverlaySize();
+        // the mpv surface must re-assert its physical rect at the new DPI too
+        try { VideoPanel.SyncBoundsToLayout(); } catch { }
+    }
+
+    /// <summary>v1.4.1 — maximize / app-fullscreen / restore transitions:
+    /// re-run the physical overlay sync AND the mpv-surface bounds re-assert
+    /// once the transition has settled, then make the controls reachable
+    /// again (visible + the hide timer re-armed) so the state can never end
+    /// with a dead, mouse-invisible chrome layer.</summary>
+    private void OnOverlayWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_torn) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                SyncOverlaySize();
+                VideoPanel.SyncBoundsToLayout();
+                ShowControls();
+            }
+            catch { /* never throw from a state hook */ }
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -1776,6 +1813,7 @@ public partial class PlayerView : UserControl, INavigationAware
             {
                 w.LocationChanged -= OnOverlayWindowMoved;
                 w.SizeChanged -= OnOverlayWindowMoved;
+                w.StateChanged -= OnOverlayWindowStateChanged;
             }
             if (_overlayHwndSource is { } hs)
             {

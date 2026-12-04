@@ -58,7 +58,8 @@ public sealed class StreamProxy : IDisposable
     private long _clientBytesTotal;
     private long _lastClientByteMs;          // Environment.TickCount64 of the last client byte
 
-    private const int FetchChunkBytes = 256 * 1024;     // read-ahead fetch unit
+    private const int FetchChunkBytes = 1024 * 1024;   // read-ahead fetch unit (v1.4.1: 256 KB→1 MB — on high-RTT links a 256 KB range per round-trip caps the whole pipeline at 256KB/RTT ≈ 2-8 Mbps)
+    private const int FetchLanes = 3;                    // v1.4.1: parallel consecutive ranges per fetch (3 connections ≈ 3× single-stream throughput; Android deliberately raised OkHttp to 16 conns/host for exactly this)
     private const int ServeChunkBytes = 128 * 1024;     // client write unit (64–256 KB)
     private const int MaxConcurrentConnections = 8;     // mpv makes 1–3
     private const int BandwidthWindowMs = 5000;         // throughput window
@@ -72,6 +73,18 @@ public sealed class StreamProxy : IDisposable
     private const int IdleStoreCloseMs = 5 * 60 * 1000;
     private const int HeaderReadTimeoutMs = 180 * 1000;
     private const int MaxHeaderBytes = 32 * 1024;
+
+    // v1.4.1 — CROSS-SEGMENT PREFETCH (the read-ahead the Deep profile always
+    // promised but never had). Per-segment stores meant the 45–120 s targets
+    // only ever materialized INSIDE the current segment: nothing fetched
+    // segment N+1 until mpv asked for it, so the pipeline ran at exactly one
+    // connection while the profile table implied minutes of runway. When a
+    // MEDIA playlist is served, the next few segment URLs are warmed in the
+    // background (bounded count below; each warm store fetches via the ranged
+    // worker with the parallel lanes above, bounded by the disk-cache budget).
+    private const int WarmSegmentCount = 4;
+    private int _warmRunning;
+    private string _lastSegmentUrl = "";                // the segment mpv is CURRENTLY served from
 
     // ── state ───────────────────────────────────────────────────────────────
     private readonly SynchronizationContext? _sync = SynchronizationContext.Current;
@@ -246,6 +259,19 @@ public sealed class StreamProxy : IDisposable
         AppLog.I(Tag, $"quality policy -> {mode}");
     }
 
+    /// <summary>v1.4.1 — warm-start ABR seed: the persisted last-session
+    /// bandwidth (×0.8) now actually FEEDS the read-ahead target math until
+    /// live measurement replaces it (it used to be a log line only — the
+    /// first minutes read ahead at the 4 MB bootstrap floor).</summary>
+    public void SeedBandwidthEstimate(long initialBps)
+    {
+        if (initialBps <= 0) return;
+        _warmStartBps = initialBps;
+        AppLog.I(Tag, $"bandwidth estimate seeded: {initialBps / 1e6:F1} Mbps (warm start)");
+    }
+
+    private long _warmStartBps;
+
     /// <summary>Read-ahead targets (RAM window seconds) per the profile table.</summary>
     public void SetProfile(BufferProfile p)
     {
@@ -408,6 +434,11 @@ public sealed class StreamProxy : IDisposable
     private async Task ServeMediaAsync(NetworkStream stream, StreamEntry entry, RequestHead head, bool isHead, bool keepAlive, CancellationToken ct)
     {
         var store = entry.Store!;
+        // v1.4.1 — track which segment mpv is being served from: the media
+        // playlist prefetch (TryWarmNextSegments) warms the NEXT segments after
+        // this one.
+        if (!entry.RemoteUrl.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+            _lastSegmentUrl = entry.RemoteUrl;
         if (store.Length < 0 && !store.Eof)
         {
             // v1.4.0: was 60 s — for a chunked (unknown-length) origin this was
@@ -690,6 +721,20 @@ public sealed class StreamProxy : IDisposable
                 entry.ManifestBytes = Encoding.UTF8.GetBytes(RewriteManifest(body, baseUri, headers));
                 entry.ManifestContentType = "application/vnd.apple.mpegurl";
                 AppLog.I(Tag, $"manifest rewritten ({entry.ManifestBytes.Length} B, policy {_policy})");
+                // v1.4.1 — MEDIA playlist → cross-segment prefetch. The rewrite
+                // above already registered each segment's proxy token; warm the
+                // next few segments' stores in the background so read-ahead
+                // finally spans segments (see WarmNextSegments).
+                if (!body.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal) &&
+                    body.Contains("#EXTINF", StringComparison.Ordinal))
+                {
+                    var segments = ExtractMediaSegmentUrls(body, baseUri);
+                    if (segments.Count > 0)
+                    {
+                        var warmed = TryWarmNextSegments(segments, headers);
+                        if (warmed > 0) AppLog.I(Tag, $"segment prefetch armed — warming next {warmed} segment(s) ahead of the player");
+                    }
+                }
                 return;
             }
 
@@ -739,6 +784,83 @@ public sealed class StreamProxy : IDisposable
     }
 
     // ── manifest rewriting: quality policy + URI proxying ───────────────────
+
+    /// <summary>v1.4.1 — segment URIs of a MEDIA playlist in play order
+    /// (absolute, resolved against the playlist's own URL).</summary>
+    private static List<string> ExtractMediaSegmentUrls(string body, string baseUrl)
+    {
+        var urls = new List<string>();
+        try
+        {
+            var lines = body.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var baseUri = new Uri(baseUrl, UriKind.Absolute);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var t = lines[i].Trim();
+                if (t.Length == 0 || t.StartsWith('#')) continue;
+                if (t.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)) continue; // nested playlists: warm only when served
+                try { urls.Add(new Uri(baseUri, t).AbsoluteUri); }
+                catch { }
+            }
+        }
+        catch { }
+        return urls;
+    }
+
+    /// <summary>v1.4.1 — warm the NEXT few segment stores (the ones after the
+    /// segment mpv is currently being served from; the playlist's head when
+    /// none was served yet). Each missing store is created WITHOUT a live feed —
+    /// its ranged read-ahead worker (1 MB × 3 parallel lanes) fills RAM + the
+    /// disk LRU while mpv still plays the current segment. Skips when the
+    /// segment is already cached, when a warm batch is already running, or when
+    /// the list doesn't contain the current segment (a seek far away — the
+    /// seek's own demand fetch handles that).</summary>
+    private int TryWarmNextSegments(List<string> segmentUrls, Dictionary<string, string> headers)
+    {
+        var startIdx = 0;
+        var current = _lastSegmentUrl;
+        if (!string.IsNullOrEmpty(current))
+        {
+            var idx = segmentUrls.FindIndex(u => u.Equals(current, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0) return 0;      // not this playlist's forward path
+            startIdx = idx + 1;
+        }
+        var toWarm = new List<string>();
+        for (var i = startIdx; i < segmentUrls.Count && toWarm.Count < WarmSegmentCount; i++)
+        {
+            toWarm.Add(segmentUrls[i]);
+        }
+        if (toWarm.Count == 0) return 0;
+        if (Interlocked.CompareExchange(ref _warmRunning, 1, 0) != 0) return 0;   // one warm batch at a time
+        var ct = _cts.Token;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                foreach (var url in toWarm)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    try
+                    {
+                        var key = CacheKeyFor(url, headers);
+                        MediaStore? existing;
+                        lock (_stateLock) _stores.TryGetValue(key, out existing);
+                        if (existing != null) { existing.LastUsedUtc = DateTime.UtcNow; existing.Wake(); continue; }
+                        if (_cache.CachedBytes(key) > 0) continue;   // already on disk
+                        var store = new MediaStore(this, url, new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase),
+                            "", null!, null, 0);
+                        lock (_stateLock) _stores[key] = store;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.W(Tag, $"segment warm failed: {ex.Message}");
+                    }
+                }
+            }
+            finally { Interlocked.Exchange(ref _warmRunning, 0); }
+        }, ct);
+        return toWarm.Count;
+    }
 
     private string RewriteManifest(string body, string baseUrl, Dictionary<string, string> headers)
     {
@@ -816,13 +938,29 @@ public sealed class StreamProxy : IDisposable
         {
             case QualityMode.Max:
             {
-                // the 4K lock: pin the top video rendition; drop every other variant unit
+                // the 4K lock: pin the top video rendition. v1.4.1: ALSO keep the
+                // best ≤1088 variant as a SAFETY RUNG — a single-variant master
+                // left the rebuffer valve nothing to step down to: a capped
+                // re-serve re-filtered a manifest that no longer contained ANY
+                // lower variant, so mpv re-opened the same 4K stream forever
+                // (the "4K lock ignores bandwidth" field report). mpv still picks
+                // the top variant by default (--hls-bitrate=max default); the rung
+                // only exists for the re-serve after the valve trips → the reload
+                // genuinely lands on a sustainable rendition.
                 var video = units.Where(u => !u.IsIFrame).ToList();
-                var top = video.Count > 0
-                    ? video.OrderByDescending(u => u.Height).ThenByDescending(u => u.Bandwidth).First()
+                var ordered = video.OrderByDescending(u => u.Height).ThenByDescending(u => u.Bandwidth).ToList();
+                var top = ordered.Count > 0
+                    ? ordered[0]
                     : units.OrderByDescending(u => u.Height).ThenByDescending(u => u.Bandwidth).First();
                 keep = new HashSet<int> { top.InfIndex };
                 if (top.UriIndex >= 0) keep.Add(top.UriIndex);
+                var safety = ordered.FirstOrDefault(u =>
+                    (u.Height ?? 0) > 0 && u.Height <= Cap1080 && u.InfIndex != top.InfIndex);
+                if (safety != null)
+                {
+                    keep.Add(safety.InfIndex);
+                    if (safety.UriIndex >= 0) keep.Add(safety.UriIndex);
+                }
                 foreach (var u in units)
                 {
                     if (u.IsIFrame && u.Height == top.Height)
@@ -1081,6 +1219,18 @@ public sealed class StreamProxy : IDisposable
         return total;
     }
 
+    /// <summary>v1.4.1 — observe faulted lane tasks we never awaited (an
+    /// unobserved AggregateException would otherwise hit TaskScheduler at
+    /// finalization noise time).</summary>
+    private static void ObserveLaneFaults(Task<byte[]>[] tasks)
+    {
+        foreach (var t in tasks)
+        {
+            _ = t.ContinueWith(x => { _ = x.Exception; },
+                TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnFaulted);
+        }
+    }
+
     private static async Task<string> ReadBoundedStringAsync(UpstreamResponse resp, int maxBytes, CancellationToken ct)
     {
         var buf = new byte[Math.Min(maxBytes, 64 * 1024)];
@@ -1143,6 +1293,7 @@ public sealed class StreamProxy : IDisposable
     {
         var (minSec, maxSec, _, _, _) = ProfileTable[_profile];
         var bps = _meter.Bps();
+        if (bps <= 0 && _warmStartBps > 0) bps = _warmStartBps;   // v1.4.1 warm-start seed
         if (bps <= 0) return Math.Min(BootstrapReadAhead, WindowCapBytes());
         var target = (long)(bps / 8.0 * maxSec);
         var floor = (long)(bps / 8.0 * minSec);
@@ -1600,7 +1751,7 @@ public sealed class StreamProxy : IDisposable
         public string ContentTypeOrDefault => string.IsNullOrEmpty(ContentType) ? "application/octet-stream" : ContentType;
 
         public MediaStore(StreamProxy owner, string url, Dictionary<string, string> headers, string contentType,
-            UpstreamResponse feed, byte[] feedPrefix, int prefixLen, long feedOffset, long feedTotalLength)
+            UpstreamResponse feed, byte[]? feedPrefix, int prefixLen, long feedOffset = 0, long feedTotalLength = -1)
         {
             _owner = owner;
             RemoteUrl = url;
@@ -1621,12 +1772,18 @@ public sealed class StreamProxy : IDisposable
                 if (Length >= 0 && _diskLen >= Length) Eof = true;
             }
 
-            _feedBuffer = feedPrefix;
-            _feedBufferPos = 0;
-            _feedStream = feed.Body;
-            _feedResponse = feed;
-            _feedOffset = feedOffset;
-            if (Eof) CloseFeed();
+            // v1.4.1: a warm-created store has NO live upstream response — its
+            // read-ahead worker fetches everything via the ranged path (the
+            // parallel lanes). feed == null only on that path.
+            if (feed != null)
+            {
+                _feedBuffer = feedPrefix;
+                _feedBufferPos = 0;
+                _feedStream = feed.Body;
+                _feedResponse = feed;
+                _feedOffset = feedOffset;
+                if (Eof) CloseFeed();
+            }
 
             // v1.4.0 — PRE-SEED the RAM window with the buffered response prefix
             // (the 1 KB classification peek we already hold). The client's first
@@ -1909,24 +2066,61 @@ public sealed class StreamProxy : IDisposable
                     }
                     return n;
                 }
-                // ranged fetch from the current position (single loader, no parallelism)
+                // ranged fetch from the current position — v1.4.1: PARALLEL LANES.
+                // A single serialized range request per round-trip capped the
+                // pipeline at one-TCP-stream speed (~4-8 Mbps on the field link)
+                // no matter what the line could really do. Split each logical
+                // fetch into FetchLanes consecutive ranges fetched CONCURRENTLY
+                // (the playback client pools up to 16 connections/server) and
+                // store the lanes IN ORDER — a failed/empty lane just ends the
+                // contiguous prefix; lane 0's failure keeps the old semantics
+                // (throw → the read-ahead loader stops; the demand path re-arms
+                // it on the next client hit).
                 long from;
                 lock (_meta) from = _fetchPos;
-                var data = await _owner.FetchRangeAsync(RemoteUrl, Headers, from, FetchChunkBytes, ct).ConfigureAwait(false);
-                _owner.OnBytesTransferred(data.Length);
-                lock (_meta)
+                var lanes = FetchLanes;
+                var laneTasks = new Task<byte[]>[lanes];
+                for (var k = 0; k < lanes; k++)
                 {
-                    if (data.Length == 0)
+                    var off = from + (long)k * FetchChunkBytes;
+                    laneTasks[k] = _owner.FetchRangeAsync(RemoteUrl, Headers, off, FetchChunkBytes, ct);
+                }
+                try
+                {
+                    var first = await laneTasks[0].ConfigureAwait(false);
+                    if (first.Length == 0)
                     {
-                        Eof = true;
-                        if (Length < 0) Length = from;
+                        lock (_meta)
+                        {
+                            Eof = true;
+                            if (Length < 0) Length = from;
+                        }
                         return 0;
                     }
-                    StoreChunk(from, data, 0, data.Length);
-                    _fetchPos = from + data.Length;
-                    if (Length >= 0 && _fetchPos >= Length) Eof = true;
+                    long total = first.Length;
+                    lock (_meta) StoreChunk(from, first, 0, first.Length);
+                    for (var k = 1; k < lanes; k++)
+                    {
+                        byte[]? b = null;
+                        try { b = await laneTasks[k].ConfigureAwait(false); }
+                        catch { b = null; }
+                        if (b == null || b.Length == 0) break;
+                        lock (_meta) StoreChunk(from + (long)k * FetchChunkBytes, b, 0, b.Length);
+                        total += b.Length;
+                        if (b.Length < FetchChunkBytes) break;    // short lane = true end of object
+                    }
+                    _owner.OnBytesTransferred(total);
+                    lock (_meta)
+                    {
+                        _fetchPos = Math.Max(_fetchPos, from + total);
+                        if (Length >= 0 && _fetchPos >= Length) Eof = true;
+                    }
+                    return (int)total;
                 }
-                return data.Length;
+                finally
+                {
+                    ObserveLaneFaults(laneTasks);
+                }
             }
             finally
             {

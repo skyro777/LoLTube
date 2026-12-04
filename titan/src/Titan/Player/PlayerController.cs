@@ -190,6 +190,7 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
     private int _stretchYPct = 100, _stretchXPct = 100;
     private int? _ladderTop;
     private int? _sessionDecoderCap;
+    private bool _hwdecVerified;
 
     // routing + failure memory (PlayerViewModel parity)
     private readonly HashSet<ProviderId> _failedProviders = new();
@@ -717,20 +718,40 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         RaiseChanged();
 
         ResolvedStream? stream = null;
-        try
+        // v1.4.1 — SELF-TEST hook (CI Windows-runner loop): TITAN_TEST_MEDIA=<url>
+        // bypasses the provider resolver and plays the URL directly through the
+        // buffer engine, exercising the whole player pipeline (proxy + mpv + IPC
+        // + surface + overlay) without any third-party site dependency.
+        var testMedia = Environment.GetEnvironmentVariable("TITAN_TEST_MEDIA");
+        if (!reusePlayer && !string.IsNullOrWhiteSpace(testMedia) &&
+            Uri.TryCreate(testMedia, UriKind.Absolute, out _))
         {
-            stream = await _resolver.ResolveAsync(req, order, S.PreferredSubtitleLang,
-                status =>
-                {
-                    if (gen != _playGen) return;
-                    _lastResolveStatus = status;
-                    StatusText = status;
-                    RaiseChanged();
-                });
+            AppLog.I("Resolver", $"SELF-TEST media override — bypassing providers: {testMedia}");
+            stream = new ResolvedStream
+            {
+                Url = testMedia,
+                Headers = new Dictionary<string, string>(),
+                Provider = ProviderId.Vidcore,
+                LadderTop = 1080,
+            };
         }
-        catch (Exception ex)
+        else
         {
-            AppLog.E("Resolver", "resolve failed", ex);
+            try
+            {
+                stream = await _resolver.ResolveAsync(req, order, S.PreferredSubtitleLang,
+                    status =>
+                    {
+                        if (gen != _playGen) return;
+                        _lastResolveStatus = status;
+                        StatusText = status;
+                        RaiseChanged();
+                    });
+            }
+            catch (Exception ex)
+            {
+                AppLog.E("Resolver", "resolve failed", ex);
+            }
         }
         if (gen != _playGen) return;
 
@@ -1180,6 +1201,47 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         // the true "playing now" signal — treat as ready
         if (!_readySinceLastResolve) MarkReady();
         RaiseChanged();
+        Fire(() => VerifyRuntimeDecoderAsync(), "runtime decoder check");
+    }
+
+    /// <summary>v1.4.1 — RUNTIME decoder verification (the ~5 fps field report).
+    /// ProbeLadder is resolver-side metadata ("the site OFFERS 2160p"); whether
+    /// THIS machine's mpv actually decodes with a hardware accelerator is only
+    /// knowable at runtime via the hwdec-current property. On GPU-less sessions
+    /// (RDP, headless/remote machines, Basic Display Driver) a 4K HEVC/AV1
+    /// variant decodes in software across ~4 CPU threads → decode-limited ~5 fps
+    /// playback plus an app-wide stutter, while the log still claims "4K 2160p
+    /// decodable — full quality enabled". One-shot per playback: ~1 s after the
+    /// first playback-restart, read hwdec-current; if NO hardware decoder
+    /// engaged and the ladder tops at 4K, cap the session to 1080p (proxy policy
+    /// + session decoder cap) and reload at position.</summary>
+    private async Task VerifyRuntimeDecoderAsync()
+    {
+        if (_hwdecVerified || _disposed) return;
+        _hwdecVerified = true;
+        try
+        {
+            await Task.Delay(1000);
+            if (_disposed || Phase != PlayerPhase.Ready) return;
+            var cur = await _mpv.GetPropertyAsync("hwdec-current");
+            var usingHw = !string.IsNullOrEmpty(cur) &&
+                !cur.Equals("no", StringComparison.OrdinalIgnoreCase) &&
+                !cur.Equals("none", StringComparison.OrdinalIgnoreCase);
+            AppLog.I("Mpv", $"runtime decoder: hwdec-current={cur ?? "(unset)"}" +
+                (usingHw ? " — hardware decode active" : " — SOFTWARE decode"));
+            if (usingHw) return;
+            if ((_ladderTop ?? 0) < Ladder4kThreshold) return; // lower ladder: software decode is generally enough
+            _sessionDecoderCap = 1080;
+            ApplyQualityToProxy();
+            UpdateQualityLabel();
+            StatusText = "No hardware 4K decoder on this machine — capped to 1080p for smooth playback";
+            RaiseChanged();
+            await ReprepareStreamAsync("No hardware 4K decoder here — capped to 1080p, reloading at position");
+        }
+        catch (Exception ex)
+        {
+            AppLog.W("Mpv", "hwdec runtime check failed: " + ex.Message);
+        }
     }
 
     private void OnMpvFileEnded(string reason, string fileError)
@@ -1289,9 +1351,24 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
                 (_qualityMode is QualityMode.Auto or QualityMode.Max))
             {
                 _rebufferTimes.Clear();
+                var wasMax = _qualityMode == QualityMode.Max;
+                // v1.4.1: the cap is only REAL if mpv actually gets the capped
+                // manifest. SetQuality alone nulls the proxy's RAM manifest, but
+                // the loaded mpv keeps fetching the SAME top variant's media
+                // playlist until the next loadfile — the cap was a no-op for the
+                // current incarnation (the "4K lock ignores bandwidth" field
+                // report). Fire the reprepare NOW so the reload re-serves the
+                // capped ladder — the Android 4-rebuffers/60s→CAP_1080 valve,
+                // with the reload ExoPlayer does implicitly via track
+                // re-selection.
                 SetQuality(QualityMode.Cap1080, persist: false);
-                StatusText = "Network can't sustain this quality — capped to 1080p for this session";
+                StatusText = wasMax
+                    ? "Network can't sustain 4K — stepping down to 1080p…"
+                    : "Network can't sustain this quality — capped to 1080p for this session";
                 RaiseChanged();
+                Fire(() => ReprepareStreamAsync(wasMax
+                    ? "4K can't sustain on this line — stepping down to 1080p and reloading"
+                    : "Rebuffer valve — capped to 1080p, reloading the stream"), "reprepare");
             }
         }
         RaiseChanged();
@@ -1701,7 +1778,20 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             _fileEndedSeen = false;
             _endedForAttempt = false;
             _loadSentMs = NowMs();
-            await _mpv.LoadAsync(_currentLocalUrl, pos);
+            var ok = await _mpv.LoadAsync(_currentLocalUrl, pos);
+            if (!ok)
+            {
+                // v1.4.1: a rejected loadfile used to be a SILENT no-op — mpv
+                // stayed on the old stalled file while the watchdog counted the
+                // stage as "reconnected" and marched to a provider switch + full
+                // teardown (the v1.4.0 field log: every reconnect failed with
+                // 'invalid parameter'). Escalate straight to a full rebuild:
+                // fresh proxy token, mpv respawn if the IPC layer died, load at
+                // position. Only when THAT also fails does the ladder continue.
+                AppLog.E("Recovery", $"re-prepare loadfile REJECTED at +{pos:0.##} s — escalating to a full rebuild");
+                await FullRebuildAsync(capHeight: null, safeMode: false).ConfigureAwait(true);
+                return;
+            }
             await _mpv.SetPaused(false);
         }
         catch (Exception ex)
@@ -1936,9 +2026,17 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
             _proxy.Start();
             _proxy.SetProfile(S.Buffer);
             _proxyStarted = true;
+            // v1.4.1: the warm-start number is now CONSUMED — it seeds the
+            // read-ahead target math before the first real measurement (it used
+            // to be a log line only: the first minutes read ahead at the 4 MB
+            // bootstrap while the line could clearly do more).
             if (S.LastBandwidthBps > WarmStartMinBps)
+            {
+                var initial = (long)(S.LastBandwidthBps * 0.8);
+                _proxy.SeedBandwidthEstimate(initial);
                 AppLog.I("Proxy",
-                    $"warm-start ABR: initial estimate {(long)(S.LastBandwidthBps * 0.8)} bps (last session {S.LastBandwidthBps:F0} bps)");
+                    $"warm-start ABR: initial estimate {initial} bps (last session {S.LastBandwidthBps:F0} bps)");
+            }
             ApplyQualityToProxy();
         }
         catch (Exception ex)

@@ -1,0 +1,151 @@
+name: Titan Self-Test (Windows runner)
+
+# v1.4.1 — the AIReadThis.txt loop: build Titan, LAUNCH it on a real Windows
+# runner, drive the playback pipeline (TITAN_TEST_MEDIA bypasses providers and
+# plays a public HLS test stream through the buffer engine + mpv), capture
+# SCREENSHOTS of the real window, and read back the app log + mpv diagnostics
+# as artifacts. This is how the app is tested by the AI without a human in
+# the loop — the artifacts (player screenshots at several stages, titan.log,
+# freeze reports, mpv diag log) are downloaded and inspected from the repo.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'titan/src/**'
+      - '.github/workflows/titan-selftest.yml'
+
+permissions:
+  contents: read
+
+env:
+  MPV_7Z: https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-29-6a98198312/mpv-x86_64-20261129-git-6a98198312.7z
+  VULKAN_RT_ZIP: https://vulkan.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip
+  # Public multi-bitrate HLS VOD test stream (Mux) — no referer/cookies needed,
+  # exercises the proxy's manifest rewrite, segment prefetch and mpv pipeline.
+  TEST_MEDIA: https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+
+jobs:
+  selftest:
+    name: Launch + play + screenshot
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: "Publish Titan (self-contained)"
+        run: |
+          dotnet publish titan/src/Titan/Titan.csproj -c Release -f net8.0-windows -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o out
+          if (-not (Test-Path "out\Titan.exe")) { throw "Titan.exe missing after publish" }
+
+      - name: Bundle mpv + Vulkan loader
+        run: |
+          Invoke-WebRequest -Uri $env:MPV_7Z -OutFile mpv.7z
+          $sevenZip = "7z"
+          if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) { $sevenZip = "C:\Program Files\7-Zip\7z.exe" }
+          & $sevenZip x -y mpv.7z -ompv-extract | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z extract failed" }
+          $mpvDir = (Get-ChildItem mpv-extract -Recurse -Filter mpv.exe | Select-Object -First 1).Directory.FullName
+          if (-not $mpvDir) { throw "mpv.exe not found in archive" }
+          New-Item -ItemType Directory -Force out\mpv | Out-Null
+          Copy-Item "$mpvDir\*" out\mpv\ -Recurse -Force
+          Invoke-WebRequest -Uri $env:VULKAN_RT_ZIP -OutFile vulkanrt.zip
+          Expand-Archive vulkanrt.zip -DestinationPath vulkanrt-extract -Force
+          $dll = Get-ChildItem vulkanrt-extract -Recurse -Filter vulkan-1.dll |
+                 Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+          if (-not $dll) { throw "x64 vulkan-1.dll not found" }
+          Copy-Item $dll.FullName out\mpv\vulkan-1.dll -Force
+          "mpv bundled: " + (Get-ChildItem out\mpv | Measure-Object).Count + " files"
+
+      - name: "Self-test: launch, play the test stream, screenshot the real window"
+        id: run
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          function Save-Shot([string]$name) {
+            try {
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+              $bmp.Save("$PWD\shots\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose(); $bmp.Dispose()
+              "captured shots\$name.png"
+            } catch { "screenshot failed ($name): $($_.Exception.Message)" }
+          }
+          # launch Titan straight into the player with the test media
+          $env:TITAN_TEST_MEDIA = $env:TEST_MEDIA
+          $proc = Start-Process -FilePath "$PWD\out\Titan.exe" -WorkingDirectory "$PWD\out" -PassThru
+          "Titan launched (pid $($proc.Id)) with TITAN_TEST_MEDIA=$env:TEST_MEDIA"
+          Start-Sleep -Seconds 15 ; Save-Shot 'player-15s'
+          Start-Sleep -Seconds 20 ; Save-Shot 'player-35s'
+          Start-Sleep -Seconds 25 ; Save-Shot 'player-60s'
+
+          $alive = -not $proc.HasExited
+          "Titan alive after 60 s: $alive"
+          if ($proc.HasExited) { "Titan exit code: $($proc.ExitCode)" }
+
+          # ---- read back the app log ----
+          $logDir = "$env:LOCALAPPDATA\Titan\logs"
+          $log = "$logDir\titan.log"
+          if (Test-Path $log) {
+            "==== titan.log (last 200 lines) ===="
+            Get-Content $log -Tail 200 | ForEach-Object { $_ }
+          } else {
+            "WARNING: titan.log not found at $log"
+          }
+          $freeze = Get-ChildItem $logDir -Filter 'FREEZE-REPORT*' -ErrorAction SilentlyContinue
+          if ($freeze) { "FREEZE REPORTS PRESENT: $($freeze.Name -join ', ')" }
+
+          # ---- assertions (fail the job when the pipeline markers are missing) ----
+          $text = if (Test-Path $log) { (Get-Content $log -Raw) } else { '' }
+          $must = @(
+            'SELF-TEST launch',
+            'SELF-TEST media override',
+            'buffer engine listening',
+            'mpv IPC ready',
+            'loadfile ok',
+            'mpv file loaded'
+          )
+          $missing = @($must | Where-Object { $text -notlike "*$_*" })
+          if (-not $alive) { throw "Titan exited during the self-test window (see exit code above)" }
+          if ($freeze) { throw "Freeze reports were written during the self-test" }
+          if ($missing.Count -gt 0) {
+            throw "self-test markers missing from titan.log: $($missing -join '; ')"
+          }
+          "SELF-TEST PASSED — all pipeline markers present, app alive, no freeze reports"
+
+          # leave the app a moment longer, then close cleanly
+          try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force diag | Out-Null
+          $logDir = "$env:LOCALAPPDATA\Titan\logs"
+          if (Test-Path $logDir) { Copy-Item "$logDir\*" diag\ -Recurse -Force -ErrorAction SilentlyContinue }
+          $mpvDiag = "$env:TEMP\Titan\mpv-diag"
+          if (Test-Path $mpvDiag) { Copy-Item "$mpvDiag\*" diag\ -Recurse -Force -ErrorAction SilentlyContinue }
+          $hang = Get-ChildItem $logDir -Filter '*.dmp' -ErrorAction SilentlyContinue
+          if ($hang) { Copy-Item $hang.FullName diag\ -Force -ErrorAction SilentlyContinue }
+          "diagnostics collected: " + ((Get-ChildItem diag | Measure-Object).Count) + " items"
+
+      - name: Upload screenshots + diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Titan-SelfTest
+          path: |
+            shots/
+            diag/
+          retention-days: 14
+          if-no-files-found: warn

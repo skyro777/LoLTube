@@ -29,7 +29,34 @@ public partial class MainWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Services.Navigation.Host = NavigationHost;
-        Services.Navigation.Navigate(new Views.HomeView(), null);
+
+        // v1.4.1 — SELF-TEST hook (CI Windows-runner loop, AIReadThis.txt):
+        // TITAN_TEST_MEDIA=<url> jumps straight into the player with that URL
+        // (the provider resolver is bypassed inside PlayerController) so the
+        // WHOLE playback pipeline — buffer engine, mpv spawn/IPC, video
+        // surface, overlay chrome — is exercised and screenshotted headlessly.
+        var testMedia = Environment.GetEnvironmentVariable("TITAN_TEST_MEDIA");
+        if (!string.IsNullOrWhiteSpace(testMedia) && Uri.TryCreate(testMedia, UriKind.Absolute, out _))
+        {
+            AppLog.I("UI", "SELF-TEST launch — navigating straight to the player (TITAN_TEST_MEDIA is set)");
+            Services.Navigation.Navigate(new Views.PlayerView(), new ViewModels.PlayerLaunch
+            {
+                Details = new MediaDetails
+                {
+                    ImdbId = "selftest",
+                    TmdbId = "",
+                    Kind = MediaKind.Movie,
+                    Name = "Self-Test Stream",
+                    Description = "TITAN_TEST_MEDIA playback verification.",
+                },
+                Season = -1,
+                Episode = -1,
+            });
+        }
+        else
+        {
+            Services.Navigation.Navigate(new Views.HomeView(), null);
+        }
 
         // resolution/DPI adaptation — recompute when the window lands on a
         // different monitor (LocationChanged) or the DPI changes (HwndSource)

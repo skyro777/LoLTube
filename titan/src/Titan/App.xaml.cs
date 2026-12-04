@@ -52,7 +52,7 @@ public partial class App : Application
             AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
             Directory.CreateDirectory(StorageRoot);
             Directory.CreateDirectory(CacheRoot);
-            AppLog.I("App", "Titan starting (Titan v1.4.0 — open-lifecycle IPC events (file-loaded/end-file/idle) + DPI-true overlay popup + wedge-guard re-arming + proxy liveness meter + hardened mpv spawn)");
+            AppLog.I("App", "Titan starting (Titan v1.4.1 — mpv ≥0.38 loadfile IPC fix (index+options object) + physical-px video surface re-assert on maximize/fullscreen/DPI + StateChanged overlay re-sync + runtime hwdec verification (GPU-less 4K→1080p) + rebuffer valve with real reload + parallel-lane fetch (1 MB × 3) + cross-segment prefetch + warm-start ABR seed)");
         }
         catch (Exception ex)
         {
