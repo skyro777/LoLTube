@@ -1,86 +1,172 @@
-[14:59:56.460] [I/App] Titan starting (Titan v1.4.0 — open-lifecycle IPC events (file-loaded/end-file/idle) + DPI-true overlay popup + wedge-guard re-arming + proxy liveness meter + hardened mpv spawn)
-[15:00:00.506] [I/Home] catalog genre=2026.json → 50…  [repeated ×4 within 10 s]
-[15:00:00.555] [I/Home] catalog imdbRating.json → 49…  [repeated ×2 within 10 s]
-[15:00:00.566] [I/Home] catalog top.json → 50…  [repeated ×5 within 10 s]
-[15:00:01.146] [I/UiScale] interface scale → 130% (manual)
-==== Titan 1.4.0 session start 2026-12-04 15:00:01 ==== | Microsoft Windows NT 10.0.22621.0 x64 | CLR 8.0.34 | CPU threads 4, RAM 8077 MB | screens 1920x1080* | UI scale 130%
-[15:00:01.195] [I/Watchdog] UI hang watchdog armed (freeze >10s → dump + report; >60s → self-exit)
-[15:00:01.569] [I/Home] grid Movie/- → 50 items, done=False
-[15:00:03.431] [I/Home] catalog imdbRating.json → 50…  [repeated ×2 within 10 s]
-[15:00:03.555] [I/Home] refresh complete…  [repeated ×2 within 10 s]
-[15:00:04.838] [I/Home] catalog skip=50.json → 50
-[15:00:05.054] [I/Home] grid Movie/- → 100 items, done=False
-[15:00:13.785] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
-[15:00:13.785] [I/Player] controller created (phase Idle)
-[15:00:13.788] [I/UI] player phase → LoadingMeta
-[15:00:13.850] [I/UI] player overlay layer active — chrome renders above the mpv surface (airspace fix)
-[15:00:13.977] [I/Resolver] === Vidcore: https://vidcore.io/movie/tt33764258
-[15:00:14.419] [I/Harvest] WebView2 environment ready (C:\Users\USER\AppData\Local\Titan\webview2)
-[15:00:14.441] [I/UI] player phase → Resolving
-[15:00:22.435] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796398224.4.HqnZ2fBMbY
-[15:00:25.911] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17963
-[15:00:27.741] [I/Harvest] captured 28 subtitle track(s) from page
-[15:00:27.743] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
-[15:00:27.924] [I/Harvest] captured subtitle body 117433b generic <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
-[15:00:28.826] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidcore.io/)
-[15:00:28.827] [I/Subs] immediate download failed for "English" — the in-page fetch and fresh-refetch layers still cover it
-[15:00:30.568] [I/Verify] [Vidcore] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
-[15:00:30.862] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
-[15:00:30.864] [I/Ladder] 4K 2160p decodable — full quality enabled
-[15:00:31.010] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidcore.io/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
-[15:00:31.027] [I/Proxy] buffer engine listening on 127.0.0.1:51045 (profile Deep)
-[15:00:31.030] [I/Proxy] buffer profile -> Deep (45-120 s targets)
-[15:00:31.030] [I/Proxy] warm-start ABR: initial estimate 8663398 bps (last session 10829249 bps)
-[15:00:31.031] [I/Proxy] quality policy -> Max…  [repeated ×2 within 10 s]
-[15:00:31.031] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)…  [repeated ×2 within 10 s]
-[15:00:31.033] [I/UI] player phase → Preparing
-[15:00:31.033] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
-[15:00:31.068] [I/Mpv] mpv diag log: C:\Users\USER\AppData\Local\Temp\Titan\mpv-diag\mpv-titanmpv-c3a0ad7920434e9984a5e88b1ccff568.log
-[15:00:31.335] [I/Mpv] mpv spawned (pid 13140) on pipe titanmpv-c3a0ad7920434e9984a5e88b1ccff568
-[15:00:33.423] [I/Mpv] mpv IPC ready — mpv v0.42.0-239-g6a9819831
-[15:00:33.456] [I/Mpv] loadfile ok (start=+0s)
-[15:00:33.463] [I/UI] player phase → Ready
-[15:00:33.640] [I/Mpv] mpv open started (start-file) — demuxer opening
-[15:00:34.821] [I/Proxy] master playlist policy Max: dropped 3 variant(s), kept 1
-[15:00:34.822] [I/Proxy] manifest rewritten (204 B, policy Max)
-[15:00:37.589] [I/Proxy] manifest rewritten (126210 B, policy Max)
-[15:00:38.623] [I/Proxy] bandwidth 4.2 Mbps measured — saved for warm-start ABR
-[15:00:39.461] [W/Mpv] mpv returned error 'property unavailable': get_property,duration
-[15:00:41.188] [I/Mpv] mpv file loaded — open complete, playback initializing
-[15:00:45.050] [I/Proxy] quality policy -> Cap1080
-[15:00:45.050] [I/Player] quality mode -> Cap1080 (ceiling 1088p -> effective 1088p)
-[15:00:54.020] [I/Proxy] bandwidth 5.1 Mbps measured — saved for warm-start ABR
-[15:00:57.064] [I/Watchdog] Reconnecting stream…
-[15:00:57.065] [W/Mpv] mpv returned error 'invalid parameter': loadfile,http://127.0.0.1:51045/s/1c6be48db99046f6866495399e68a79f,replace,start=+0.083
-[15:01:09.079] [I/Watchdog] Still buffering — reconnecting…
-[15:01:09.080] [W/Mpv] mpv returned error 'invalid parameter': loadfile,http://127.0.0.1:51045/s/1c6be48db99046f6866495399e68a79f,replace,start=+0.083
-[15:01:09.419] [I/Proxy] bandwidth 8.3 Mbps measured — saved for warm-start ABR
-[15:01:24.556] [I/Proxy] bandwidth 5.6 Mbps measured — saved for warm-start ABR
-[15:01:39.868] [I/Proxy] bandwidth 5.2 Mbps measured — saved for warm-start ABR
-[15:01:46.408] [I/Watchdog] Reconnecting stream…
-[15:01:46.409] [W/Mpv] mpv returned error 'invalid parameter': loadfile,http://127.0.0.1:51045/s/1c6be48db99046f6866495399e68a79f,replace,start=+11.637
-[15:01:54.931] [I/Proxy] bandwidth 6.0 Mbps measured — saved for warm-start ABR
-[15:01:58.453] [I/Watchdog] Still buffering — reconnecting…
-[15:01:58.453] [W/Mpv] mpv returned error 'invalid parameter': loadfile,http://127.0.0.1:51045/s/1c6be48db99046f6866495399e68a79f,replace,start=+11.637
-[15:02:10.390] [I/Proxy] bandwidth 6.7 Mbps measured — saved for warm-start ABR
-[15:02:13.760] [I/Watchdog] provider switch: Vidcore → Vidfast
-[15:02:13.761] [I/Resolver] === Vidfast: https://vidfast.vc/movie/tt33764258
-[15:02:13.773] [I/UI] player phase → Resolving
-[15:02:15.271] [I/Player] controller released (playback stopped, progress saved, settings flushed)
-[15:02:15.271] [I/UI] player torn down
-[15:02:17.976] [I/Home] catalog imdbRating.json → 49
-[15:02:18.005] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
-[15:02:18.323] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
-[15:02:20.779] [I/Home] catalog imdbRating.json → 50
-[15:02:20.844] [I/Home] refresh complete
-[15:02:22.405] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796398344.4.yQm_7MybrG
-[15:02:25.907] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17963
-[15:02:26.659] [I/Harvest] captured 28 subtitle track(s) from page
-[15:02:26.659] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
-[15:02:26.801] [I/Harvest] captured subtitle body 117433b generic <- https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
-[15:02:27.064] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidfast.vc/)
-[15:02:27.064] [I/Subs] immediate download failed for "English" — the in-page fetch and fresh-refetch layers still cover it
-[15:02:31.458] [I/UI] copied 82 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
-[15:02:32.072] [I/UI] copied 83 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
-[15:02:32.231] [I/UI] copied 84 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
-[15:02:32.416] [I/UI] copied 85 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
+[23:39:01.180] [I/App] Titan starting (Titan v1.4.1 — mpv ≥0.38 loadfile IPC fix (index+options object) + physical-px video surface re-assert on maximize/fullscreen/DPI + StateChanged overlay re-sync + runtime hwdec verification (GPU-less 4K→1080p) + rebuffer valve with real reload + parallel-lane fetch (1 MB × 3) + cross-segment prefetch + warm-start ABR seed)
+[23:39:03.204] [I/Home] catalog genre=2026.json → 50…  [repeated ×4 within 10 s]
+[23:39:03.247] [I/Home] catalog top.json → 50…  [repeated ×5 within 10 s]
+[23:39:03.293] [I/UiScale] interface scale → 125% (auto)
+==== Titan 1.4.1 session start 2026-12-04 23:39:03 ==== | Microsoft Windows NT 10.0.22621.0 x64 | CLR 8.0.34 | CPU threads 4, RAM 8077 MB | screens 1920x1080* | UI scale 125%
+[23:39:03.302] [I/Watchdog] UI hang watchdog armed (freeze >10s → dump + report; >60s → self-exit)
+[23:39:03.343] [I/Home] catalog imdbRating.json → 49…  [repeated ×2 within 10 s]
+[23:39:05.595] [I/Home] grid Movie/- → 50 items, done=False
+[23:39:07.228] [I/Home] catalog imdbRating.json → 50…  [repeated ×2 within 10 s]
+[23:39:07.267] [I/Home] refresh complete…  [repeated ×2 within 10 s]
+[23:39:07.743] [I/Home] catalog skip=50.json → 50
+[23:39:07.778] [I/Home] grid Movie/- → 100 items, done=False
+[23:39:17.742] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 0 entries)
+[23:39:17.743] [I/Player] controller created (phase Idle)
+[23:39:17.745] [I/UI] player phase → LoadingMeta
+[23:39:17.795] [I/UI] player overlay layer active — chrome renders above the mpv surface (airspace fix)
+[23:39:17.802] [I/Resolver] === Vidfast: https://vidfast.vc/movie/tt33764258
+[23:39:18.596] [I/Harvest] WebView2 environment ready (C:\Users\USER\AppData\Local\Titan\webview2)
+[23:39:18.615] [I/UI] player phase → Resolving
+[23:39:29.460] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796429371.4.jbT6YrxUaE
+[23:39:30.748] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17964
+[23:39:32.398] [I/Harvest] captured 28 subtitle track(s) from page
+[23:39:32.432] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
+[23:39:33.105] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidfast.vc/)
+[23:39:33.106] [I/Subs] IMMEDIATE subtitle downloaded: 117433b "English" (fresh-token, site's own pick)
+[23:39:34.063] [I/Verify] [Vidfast] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
+[23:39:34.369] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
+[23:39:34.370] [I/Ladder] 4K 2160p decodable — full quality enabled
+[23:39:34.587] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[23:39:34.616] [I/Proxy] buffer engine listening on 127.0.0.1:58018 (profile Deep)
+[23:39:34.619] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[23:39:34.620] [I/Proxy] quality policy -> Auto
+[23:39:34.620] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[23:39:34.636] [I/UI] player phase → Preparing
+[23:39:34.640] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
+[23:39:34.665] [I/Mpv] mpv diag log: C:\Users\USER\AppData\Local\Temp\Titan\mpv-diag\mpv-titanmpv-077ac415f9314071b2fea69aff5fcbb5.log
+[23:39:44.961] [I/Mpv] mpv spawned (pid 16908) on pipe titanmpv-077ac415f9314071b2fea69aff5fcbb5
+[23:39:46.286] [I/Mpv] mpv IPC ready — mpv v0.42.0-239-g6a9819831
+[23:39:46.289] [I/Proxy] quality policy -> Auto
+[23:39:46.289] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[23:39:46.304] [I/Mpv] mpv open started (start-file) — demuxer opening
+[23:39:46.308] [I/Mpv] loadfile ok (start=+0s)
+[23:39:46.312] [I/UI] player phase → Ready
+[23:39:46.601] [I/Proxy] manifest rewritten (780 B, policy Auto)
+[23:39:48.037] [I/Proxy] manifest rewritten (126210 B, policy Auto)…  [repeated ×4 within 10 s]
+[23:39:48.040] [I/Proxy] segment prefetch armed — warming next 4 segment(s) ahead of the player…  [repeated ×4 within 10 s]
+[23:39:52.313] [W/Mpv] mpv returned error 'property unavailable': get_property,duration…  [repeated ×2 within 10 s]
+[23:40:02.447] [W/Proxy] fetch failed (attempt 1, TaskCanceledException: The operation was canceled.) — retrying on a fr…  [repeated ×4 within 10 s]
+[23:40:14.451] [W/Proxy] fetch failed (attempt 1, TaskCanceledException: The operation was canceled.) — retrying on a fr…  [repeated ×4 within 10 s]
+[23:40:26.453] [W/Proxy] fetch failed (attempt 1, TaskCanceledException: The operation was canceled.) — retrying on a fr…  [repeated ×4 within 10 s]
+[23:40:31.521] [E/Watchdog] no file-loaded 45s after load — full rebuild with diagnostics (1/1)
+[23:40:31.557] [I/Proxy] quality policy -> Auto
+[23:40:31.557] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[23:40:31.586] [I/Mpv] loadfile ok (start=+0s)
+[23:40:31.687] [I/Proxy] bandwidth 16.8 Mbps measured — saved for warm-start ABR
+[23:40:31.687] [I/Mpv] end-file (reason=stop)
+[23:40:31.687] [I/Mpv] mpv open started (start-file) — demuxer opening
+[23:40:32.422] [I/Proxy] manifest rewritten (780 B, policy Auto)
+[23:40:33.025] [W/Proxy] serve aborted for /s/3a3f1970cca544d29e5c84e1dd41a1bb: Unable to write data to the transport connection: An established connection was aborted by the software in your host machine..
+[23:40:33.442] [I/Proxy] manifest rewritten (126210 B, policy Auto)…  [repeated ×4 within 10 s]
+[23:40:46.979] [I/Proxy] bandwidth 10.5 Mbps measured — saved for warm-start ABR
+[23:41:02.200] [I/Proxy] bandwidth 10.5 Mbps measured — saved for warm-start ABR
+[23:41:07.645] [W/Proxy] serve aborted for /s/77e3d4d8202847dd97170b6476295cb3: Unable to write data to the transport connection: An existing connection was forcibly closed by the remote host..
+[23:41:07.649] [I/Player] controller released (playback stopped, progress saved, settings flushed)
+[23:41:07.649] [I/UI] player torn down
+[23:41:08.612] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
+[23:41:08.988] [I/Home] catalog imdbRating.json → 49
+[23:41:09.414] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
+[23:41:10.273] [I/Home] catalog imdbRating.json → 50
+[23:41:10.291] [E/App] unobserved task exception | AggregateException: A Task's exception(s) were not observed either by Waiting on the Task or accessing its Exception property. As a result, the unobserved exception was rethrown by the finalizer thread. (Not listening. You must call the Start() method before calling this method.) <- InvalidOperationException: Not listening. You must call the Start() method before calling this method.
+[23:41:10.387] [I/Home] refresh complete
+[23:41:28.702] [I/UI] copied 71 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
+[23:41:36.482] [I/Proxy] media cache at C:\Users\USER\AppData\Local\Titan\cache\media_cache (budget 800 MB, 12 entries)
+[23:41:36.482] [I/Player] controller created (phase Idle)
+[23:41:36.482] [I/UI] player phase → LoadingMeta
+[23:41:36.525] [I/UI] player overlay layer active — chrome renders above the mpv surface (airspace fix)
+[23:41:36.556] [I/Resolver] === Vidfast: https://vidfast.vc/movie/tt33764258
+[23:41:36.610] [I/UI] player phase → Resolving
+[23:41:41.999] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.1796429504.4.rjKc5KdKNA
+[23:41:42.455] [I/Harvest] captured [m3u8] https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/sd/77/index-s1080p-v1-a1.m3u8?s=s1.17964
+[23:41:44.803] [I/Harvest] captured 28 subtitle track(s) from page
+[23:41:44.804] [I/Subs] listing captured (wyzie proxy) — immediately downloading "English" (fresh token)
+[23:41:45.384] [I/Harvest] captured subtitle body 117433b generic <- https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[23:41:47.574] [I/Wyzie] subtitle English downloaded (117433 chars, referer=https://vidfast.vc/)
+[23:41:47.575] [I/Subs] immediate download failed for "English" — the in-page fetch and fresh-refetch layers still cover it
+[23:41:48.289] [I/Verify] [Vidfast] OK m3u8-master: https://moon.goldenkite.top/vd/QUMyV0VMaHRzbjFEbzg3V3NmOHh2dzo5ajI5UVo2Q0JDaEJYdEVlTUxzM1N3cnBzdUVsMjd3LVEwYUxUXzgybHEw/master.m3u8?s=s1.179
+[23:41:48.532] [I/Ladder] site ladder top: 2160p…  [repeated ×2 within 10 s]
+[23:41:48.532] [I/Ladder] 4K 2160p decodable — full quality enabled
+[23:41:48.561] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1848 cues, sync=0) <- https://vidfast.vc/wyzie/7LTTmSswwE1PehX7TKuOFrcoCef9JRDIGg1auNl4EEo2plS5nwOEusSbXVLD6HiSf
+[23:41:48.574] [I/Proxy] buffer engine listening on 127.0.0.1:52136 (profile Deep)
+[23:41:48.574] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[23:41:48.574] [I/Proxy] bandwidth estimate seeded: 8.4 Mbps (warm start)
+[23:41:48.574] [I/Proxy] warm-start ABR: initial estimate 8428441 bps (last session 10535551 bps)
+[23:41:48.574] [I/Proxy] quality policy -> Auto…  [repeated ×2 within 10 s]
+[23:41:48.574] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)…  [repeated ×2 within 10 s]
+[23:41:48.574] [I/UI] player phase → Preparing
+[23:41:48.575] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
+[23:41:48.596] [I/Mpv] mpv diag log: C:\Users\USER\AppData\Local\Temp\Titan\mpv-diag\mpv-titanmpv-b273557aaa8b43ba87446e4decd7dbd5.log
+[23:41:51.477] [I/Mpv] mpv spawned (pid 17040) on pipe titanmpv-b273557aaa8b43ba87446e4decd7dbd5
+[23:41:51.896] [I/Mpv] mpv IPC ready — mpv v0.42.0-239-g6a9819831
+[23:41:51.897] [I/Mpv] loadfile ok (start=+0s)
+[23:41:51.897] [I/UI] player phase → Ready
+[23:41:51.904] [I/Mpv] mpv open started (start-file) — demuxer opening
+[23:41:52.158] [I/Proxy] manifest rewritten (780 B, policy Auto)
+[23:41:53.136] [I/Proxy] manifest rewritten (126210 B, policy Auto)…  [repeated ×4 within 10 s]
+[23:41:53.138] [I/Proxy] segment prefetch armed — warming next 4 segment(s) ahead of the player…  [repeated ×4 within 10 s]
+[23:41:57.898] [W/Mpv] mpv returned error 'property unavailable': get_property,duration…  [repeated ×2 within 10 s]
+[23:42:14.569] [I/Proxy] bandwidth 50.3 Mbps measured — saved for warm-start ABR
+[23:42:30.828] [I/Proxy] bandwidth 5.5 Mbps measured — saved for warm-start ABR
+[23:42:37.032] [E/Watchdog] no file-loaded 45s after load — full rebuild with diagnostics (1/1)
+[23:42:37.064] [I/Proxy] quality policy -> Auto
+[23:42:37.064] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[23:42:37.064] [I/Mpv] loadfile ok (start=+0s)
+[23:42:37.066] [W/Proxy] serve aborted for /s/4d6c8bb5d5df4e62895c03806609a7b4: Unable to write data to the transport connection: An existing connection was forcibly closed by the remote host..
+[23:42:37.067] [W/Proxy] serve aborted for /s/5d7ef5e3c721405ab66e975537dbb41a: Unable to write data to the transport connection: An existing connection was forcibly closed by the remote host..
+[23:42:37.092] [I/Mpv] end-file (reason=stop)
+[23:42:37.093] [I/Mpv] mpv open started (start-file) — demuxer opening
+[23:42:38.226] [I/Proxy] manifest rewritten (780 B, policy Auto)
+[23:42:38.396] [W/Proxy] connection handler crashed: Unable to read data from the transport connection: An established connection was aborted by the software in your host machine..
+[23:42:39.255] [I/Proxy] manifest rewritten (126210 B, policy Auto)…  [repeated ×4 within 10 s]
+[23:42:42.361] [I/Proxy] segment prefetch armed — warming next 4 segment(s) ahead of the player
+[23:42:45.924] [I/Proxy] bandwidth 16.8 Mbps measured — saved for warm-start ABR
+[23:43:22.317] [E/Watchdog] still no file-loaded 45s after a rebuild — switching source
+[23:43:22.318] [I/Watchdog] provider switch: Vidfast → Mapple
+[23:43:22.321] [I/Resolver] === Mapple: https://mapple.fun/watch/movie/1368337?autoPlay=true
+[23:43:22.359] [I/UI] player phase → Resolving
+[23:43:30.208] [I/Harvest] captured subtitle body 117529b STREAM-COUPLED <- https://subs.velarium.cc/s/0NQ_KUMlkwS5NHGYEczg46EaUNMhxqL8ZwoOuKWcc3GyU-tV2bWmulbPGnXzfiE
+[23:43:45.139] [I/Harvest] captured [m3u8] https://proxy2.jordanblackwell.bid/playlist/wxCha9cZOvB3mt7vypo8qnnd89ljshPGOXVeqFEOzZvPm_sOCbhkrVKI1xOH-zs29GZWUC06BZoYdAdwpQ5SBqNfcgabZFb3rvKQdfhli83o9r0wbvjP
+[23:43:45.437] [I/Harvest] captured [m3u8] https://proxy2.jordanblackwell.bid/playlist/9czSPYAFB7Se0rbLqrI8Ql49ix8JEErRpMy3S3Z-M04tAUKkB1nOBcYfhsGTbMu8Xw2Hajd6ea4EYJ59lpi2b6KF0yLNr1r_T_JJPvXsA1Y1cvCfb2No
+[23:43:57.271] [I/Harvest] captured [m3u8] https://proxy2.jordanblackwell.bid/playlist/PHBiAlNVOgvO1SIBIIo0LG82NM-uCwWIXhcRrP16060ZyIA0b18nZIUVPpmtcclc6746emsBEfsAiJqmhkVe1qYpIopolHcemLNVNSHN_FqbBQhV0G7s
+[23:43:57.464] [I/Harvest] page reports playback started
+[23:44:00.927] [I/Verify] [Mapple] OK m3u8: https://proxy2.jordanblackwell.bid/playlist/PHBiAlNVOgvO1SIBIIo0LG82NM-uCwWIXhcRrP16060ZyIA0b18nZIUVPpmtcclc6746emsBEfsAiJqmhkVe1qYpIopolHce
+[23:44:01.882] [I/Subs] SITE-SYNCED subtitle armed (captured body, 1849 cues, sync=0) <- https://subs.velarium.cc/s/0NQ_KUMlkwS5NHGYEczg46EaUNMhxqL8ZwoOuKWcc3GyU-tV2bWmulbPGnXzfiE
+[23:44:01.893] [I/Proxy] buffer profile -> Deep (45-120 s targets)
+[23:44:01.912] [I/Watchdog] switched to Mapple (backend host proxy2.jordanblackwell.bid)
+[23:44:01.912] [I/Proxy] quality policy -> Auto
+[23:44:01.912] [I/Player] quality mode -> Auto (ceiling 2160p -> effective 2160p)
+[23:44:01.912] [I/Mpv] loadfile ok (start=+0s)
+[23:44:01.912] [I/UI] player phase → Ready
+[23:44:01.912] [I/UI] mpv attach initiated (async — result surfaces via phase changes)
+[23:44:01.914] [W/Proxy] serve aborted for /s/ed66df5adbc94d8b8be62fb25e9200fe: Unable to write data to the transport connection: An existing connection was forcibly closed by the remote host..
+[23:44:01.914] [W/Proxy] serve aborted for /s/d12dde2b998f413d98e99a2d52b3b1dc: Unable to write data to the transport connection: An existing connection was forcibly closed by the remote host..
+[23:44:01.914] [W/Proxy] connection handler crashed: Unable to read data from the transport connection: An existing conn…  [repeated ×2 within 10 s]
+[23:44:01.919] [I/Mpv] end-file (reason=stop)
+[23:44:01.920] [I/Mpv] mpv open started (start-file) — demuxer opening
+[23:44:03.590] [I/Proxy] manifest rewritten (196981 B, policy Auto)
+[23:44:03.643] [I/Subs] site listing empty — subtitle-API fallback: 28 track(s)
+[23:44:05.643] [I/Proxy] bandwidth 4.7 Mbps measured — saved for warm-start ABR
+[23:44:07.913] [W/Mpv] mpv returned error 'property unavailable': get_property,duration
+[23:44:10.984] [I/Mpv] mpv file loaded — open complete, playback initializing
+[23:44:13.073] [I/Mpv] runtime decoder: hwdec-current=d3d11va — hardware decode active
+[23:44:20.961] [I/Proxy] bandwidth 5.3 Mbps measured — saved for warm-start ABR
+[23:44:35.975] [I/Proxy] bandwidth 8.9 Mbps measured — saved for warm-start ABR
+[23:44:51.047] [I/Proxy] bandwidth 7.0 Mbps measured — saved for warm-start ABR
+[23:44:59.743] [I/Proxy] quality policy -> Max
+[23:44:59.743] [I/Player] 4K LOCK engaged -> top rendition pinned (ceiling 2160p -> effective 2160p)
+[23:45:06.274] [I/Proxy] bandwidth 7.1 Mbps measured — saved for warm-start ABR
+[23:45:21.512] [I/Proxy] bandwidth 7.4 Mbps measured — saved for warm-start ABR
+[23:45:37.018] [I/Proxy] bandwidth 6.8 Mbps measured — saved for warm-start ABR
+[23:45:47.346] [I/Player] controller released (playback stopped, progress saved, settings flushed)
+[23:45:47.346] [I/UI] player torn down
+[23:45:48.494] [I/Home] catalog top.json → 50…  [repeated ×2 within 10 s]
+[23:45:48.512] [I/Home] catalog imdbRating.json → 49
+[23:45:48.515] [I/Home] catalog genre=2026.json → 50…  [repeated ×2 within 10 s]
+[23:45:48.688] [I/Home] catalog skip=100.json → 49
+[23:45:48.721] [I/Home] grid Movie/- → 147 items, done=False
+[23:45:50.065] [I/Home] catalog imdbRating.json → 50
+[23:45:50.086] [I/Home] refresh complete
+[23:45:50.313] [W/Mpv] IPC timeout (3000 ms): stop
+[23:46:00.813] [I/UI] copied 169 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
+[23:46:01.458] [I/UI] copied 170 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
+[23:46:01.521] [I/UI] copied 171 log lines to clipboard (file: C:\Users\USER\AppData\Local\Titan\logs)
