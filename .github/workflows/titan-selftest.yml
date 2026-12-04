@@ -82,10 +82,15 @@ jobs:
               "captured shots\$name.png"
             } catch { "screenshot failed ($name): $($_.Exception.Message)" }
           }
-          # launch Titan straight into the player with the test media
+          # launch Titan straight into the player with the test media,
+          # resuming at +120 s — this exercises the POSITION-CARRYING loadfile
+          # wire format (the exact mpv ≥0.38 command that was broken in v1.4.0:
+          # if the reconnect format regresses, 'loadfile ok (start=+120s)'
+          # never appears and the assertion below fails the run).
           $env:TITAN_TEST_MEDIA = $env:TEST_MEDIA
+          $env:TITAN_TEST_START = '120'
           $proc = Start-Process -FilePath "$PWD\out\Titan.exe" -WorkingDirectory "$PWD\out" -PassThru
-          "Titan launched (pid $($proc.Id)) with TITAN_TEST_MEDIA=$env:TEST_MEDIA"
+          "Titan launched (pid $($proc.Id)) with TITAN_TEST_MEDIA=$env:TEST_MEDIA start=+120s"
           Start-Sleep -Seconds 15 ; Save-Shot 'player-15s'
           Start-Sleep -Seconds 20 ; Save-Shot 'player-35s'
           Start-Sleep -Seconds 25 ; Save-Shot 'player-60s'
@@ -113,7 +118,7 @@ jobs:
             'SELF-TEST media override',
             'buffer engine listening',
             'mpv IPC ready',
-            'loadfile ok',
+            'loadfile ok (start=+120',
             'mpv file loaded'
           )
           $missing = @($must | Where-Object { $text -notlike "*$_*" })

@@ -825,6 +825,18 @@ public sealed class PlayerController : IDisposable, IAsyncDisposable
         StatusText = "Starting playback…";
         RaiseChanged();
         var startAt = startAtOverrideSec ?? ResolveStartAtSec(req);
+        // v1.4.1 — SELF-TEST: TITAN_TEST_START=<sec> forces a resume position so
+        // CI exercises the POSITION-CARRYING loadfile wire format (the exact
+        // command that was broken in v1.4.0 — a malformed variant is rejected
+        // by mpv and the self-test's 'loadfile ok (start=+Ns)' marker fails).
+        var testStart = Environment.GetEnvironmentVariable("TITAN_TEST_START");
+        if (startAtOverrideSec == null && !string.IsNullOrWhiteSpace(testStart) &&
+            double.TryParse(testStart, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var ts) && ts > 0)
+        {
+            startAt = ts;
+            AppLog.I("Resolver", $"SELF-TEST start override — loading at +{ts:0.###} s");
+        }
         if (!await EnsureAttachedAsync().ConfigureAwait(true) || gen != _playGen) return;
         if (Phase == PlayerPhase.Failed) return;   // v1.4.0 review: attach failed — stop arming
 
