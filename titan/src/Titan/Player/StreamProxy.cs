@@ -1079,6 +1079,9 @@ public sealed class StreamProxy : IDisposable
         public long StartOffset;     // first byte of Body
         public long TotalLength = -1;
         public string ContentType = "";
+        /// <summary>v1.4.1 — 416 Range Not Satisfiable: the requested range is
+        /// past the resource's end. Not an error for our reader — it IS EOF.</summary>
+        public bool NoData;
 
         public void Dispose()
         {
@@ -1118,6 +1121,24 @@ public sealed class StreamProxy : IDisposable
                     req.Headers.TryAddWithoutValidation("Connection", "close");
                 }
                 var msg = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if (msg.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    // v1.4.1 — 416 Range Not Satisfiable: the requested range starts
+                    // at/after the resource's end. For a sequential reader that IS
+                    // end-of-file, not a failure — the v1.4.1 self-test showed the
+                    // parallel lanes overshooting small HLS segments' EOFs produced
+                    // a 416 storm that killed the read-ahead loaders and poisoned
+                    // the open. Return a NoData marker the range path converts to
+                    // an empty buffer (EOF semantics).
+                    msg.Dispose();
+                    return new UpstreamResponse
+                    {
+                        Message = new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable),
+                        Body = new MemoryStream(),
+                        NoData = true,
+                        StartOffset = -1,
+                    };
+                }
                 if (!msg.IsSuccessStatusCode)
                 {
                     var code = (int)msg.StatusCode;
@@ -1167,6 +1188,12 @@ public sealed class StreamProxy : IDisposable
     private async Task<byte[]> FetchRangeAsync(string url, Dictionary<string, string> headers, long offset, int count, CancellationToken ct)
     {
         var resp = await FetchRemoteAsync(url, headers, $"bytes={offset}-{offset + count - 1}", ct).ConfigureAwait(false);
+        if (resp.NoData)
+        {
+            // 416 — the range is past the resource end: EOF, not an error.
+            resp.Dispose();
+            return Array.Empty<byte>();
+        }
         // v1.4.0 review guard: an origin that IGNORES Range (200 from byte 0
         // instead of 206 at the requested offset) would silently store data at
         // the WRONG offset — the served bytes would be garbage relative to the
@@ -2077,17 +2104,31 @@ public sealed class StreamProxy : IDisposable
                 // (throw → the read-ahead loader stops; the demand path re-arms
                 // it on the next client hit).
                 long from;
-                lock (_meta) from = _fetchPos;
-                var lanes = FetchLanes;
-                var laneTasks = new Task<byte[]>[lanes];
-                for (var k = 0; k < lanes; k++)
+                long len;
+                lock (_meta) { from = _fetchPos; len = Length; }
+                // v1.4.1: clamp the lanes to the KNOWN object length — never fire
+                // a request that starts past EOF (it could only 416; the fetch
+                // layer now maps 416→EOF anyway, but not firing it is cleaner
+                // and keeps the origin's error rate down).
+                var laneTasks = new List<Task<byte[]>>(FetchLanes);
+                for (var k = 0; k < FetchLanes; k++)
                 {
                     var off = from + (long)k * FetchChunkBytes;
-                    laneTasks[k] = _owner.FetchRangeAsync(RemoteUrl, Headers, off, FetchChunkBytes, ct);
+                    if (len >= 0 && off >= len) break;
+                    var cnt = FetchChunkBytes;
+                    if (len >= 0 && off + cnt > len) cnt = (int)(len - off);
+                    laneTasks.Add(_owner.FetchRangeAsync(RemoteUrl, Headers, off, cnt, ct));
+                }
+                var laneArr = laneTasks.ToArray();
+                if (laneArr.Length == 0)
+                {
+                    // nothing fetchable (fetchPos already at/after a known EOF)
+                    lock (_meta) { Eof = true; if (Length < 0) Length = from; }
+                    return 0;
                 }
                 try
                 {
-                    var first = await laneTasks[0].ConfigureAwait(false);
+                    var first = await laneArr[0].ConfigureAwait(false);
                     if (first.Length == 0)
                     {
                         lock (_meta)
@@ -2099,13 +2140,16 @@ public sealed class StreamProxy : IDisposable
                     }
                     long total = first.Length;
                     lock (_meta) StoreChunk(from, first, 0, first.Length);
-                    for (var k = 1; k < lanes; k++)
+                    var laneStartOff = from;    // offset of the NEXT lane to store
+                    for (var k = 1; k < laneArr.Length; k++)
                     {
                         byte[]? b = null;
-                        try { b = await laneTasks[k].ConfigureAwait(false); }
+                        try { b = await laneArr[k].ConfigureAwait(false); }
                         catch { b = null; }
                         if (b == null || b.Length == 0) break;
-                        lock (_meta) StoreChunk(from + (long)k * FetchChunkBytes, b, 0, b.Length);
+                        lock (_meta) StoreChunk(laneStartOff + first.Length, b, 0, b.Length);
+                        laneStartOff += first.Length;
+                        first = b;              // the next lane stores after THIS lane's bytes
                         total += b.Length;
                         if (b.Length < FetchChunkBytes) break;    // short lane = true end of object
                     }
@@ -2119,7 +2163,7 @@ public sealed class StreamProxy : IDisposable
                 }
                 finally
                 {
-                    ObserveLaneFaults(laneTasks);
+                    ObserveLaneFaults(laneArr);
                 }
             }
             finally
