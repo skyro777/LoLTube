@@ -81,9 +81,9 @@ class HomeScreenTest {
     @Test
     fun searchFieldAcceptsInput() {
         // The search field is header UI — no network dependency to render.
-        waitForAnyText(15_000, "Search movies & series…")
+        waitForAnyText(15_000, "Search…")
 
-        val field = rule.onNodeWithText("Search movies & series…")
+        val field = rule.onNodeWithText("Search…")
         field.assertExists()
 
         // Focus + typing are best-effort: this is a crash smoke test and results depend on

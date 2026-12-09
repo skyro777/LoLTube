@@ -143,8 +143,10 @@ fun HomeScreen(
                 onValueChange = vm::setQuery,
                 placeholder = {
                     Text(
-                        "Search movies & series…",
+                        "Search…",
                         style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 leadingIcon = {

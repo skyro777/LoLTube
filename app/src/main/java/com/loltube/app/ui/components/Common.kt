@@ -184,7 +184,7 @@ fun PosterCard(
                 textAlign = TextAlign.Start,
                 modifier = Modifier
                     .padding(top = 6.dp, start = 2.dp, end = 2.dp)
-                    .height(34.dp),
+                    .height(40.dp),
             )
         }
     }
