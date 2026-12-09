@@ -79,8 +79,15 @@ data class AppSettings(
     val subtitleBgPct: Int = 55,
     /** Per-source subtitle sync delay (ms; >0 = subtitles appear later).
      *  Each source's video copy is trimmed differently, so the offset that
-     *  fixes one source is wrong for another — that's why it's per-provider. */
+     *  fixes one source is wrong for another — that's why it's per-provider.
+     *  (Legacy: superseded by the per-title map below.) */
     val subDelayByProvider: Map<ProviderId, Int> = emptyMap(),
+    /** Per-TITLE subtitle sync correction (ms; >0 = subtitles appear later),
+     *  keyed "imdb|type|season|episode". The offset that fixes one release/
+     *  cut is wrong for another title, so each movie/episode keeps its own
+     *  calibration — a title the user fixes stays fixed across re-arms
+     *  (reconnects, provider switches, episode jumps). */
+    val subDelayByTitle: Map<String, Int> = emptyMap(),
     // ---- manual stretch (multipliers on top of the aspect mode, %, 100 = off) ----
     /** Extra vertical stretch — removes black bars baked INTO the video
      *  (cinemascope transfers on 16:9 frames that auto-fill can't detect). */
@@ -105,6 +112,7 @@ object SettingsStore {
     private val KEY_SUB_COLOR = stringPreferencesKey("subtitle_color")
     private val KEY_SUB_BG = intPreferencesKey("subtitle_bg_pct")
     private val KEY_SUB_DELAYS = stringPreferencesKey("sub_delay_by_provider")
+    private val KEY_SUB_DELAYS_BY_TITLE = stringPreferencesKey("sub_delay_by_title")
     private val KEY_STRETCH_Y = intPreferencesKey("stretch_y_pct")
     private val KEY_STRETCH_X = intPreferencesKey("stretch_x_pct")
     private val KEY_AUTO_CLEAN = booleanPreferencesKey("auto_clean_on_exit")
@@ -126,8 +134,9 @@ object SettingsStore {
             subtitleColor = enumOr(p[KEY_SUB_COLOR], SubColor.WHITE),
             subtitleBgPct = (p[KEY_SUB_BG] ?: 55).coerceIn(0, 100),
             subDelayByProvider = parseDelays(p[KEY_SUB_DELAYS]),
-            stretchYPct = (p[KEY_STRETCH_Y] ?: 100).coerceIn(100, 160),
-            stretchXPct = (p[KEY_STRETCH_X] ?: 100).coerceIn(100, 160),
+            subDelayByTitle = parseTitleDelays(p[KEY_SUB_DELAYS_BY_TITLE]),
+            stretchYPct = (p[KEY_STRETCH_Y] ?: 100).coerceIn(60, 160),
+            stretchXPct = (p[KEY_STRETCH_X] ?: 100).coerceIn(60, 160),
             autoCleanOnExit = p[KEY_AUTO_CLEAN] ?: true,
         )
     }
@@ -169,11 +178,11 @@ object SettingsStore {
     }
 
     suspend fun setStretchY(context: Context, v: Int) {
-        context.settingsStore.edit { it[KEY_STRETCH_Y] = v.coerceIn(100, 160) }
+        context.settingsStore.edit { it[KEY_STRETCH_Y] = v.coerceIn(60, 160) }
     }
 
     suspend fun setStretchX(context: Context, v: Int) {
-        context.settingsStore.edit { it[KEY_STRETCH_X] = v.coerceIn(100, 160) }
+        context.settingsStore.edit { it[KEY_STRETCH_X] = v.coerceIn(60, 160) }
     }
 
     suspend fun setAutoCleanOnExit(context: Context, v: Boolean) {
@@ -211,6 +220,31 @@ object SettingsStore {
             val id = ProviderId.entries.firstOrNull { it.name == entry.take(idx).trim() } ?: return@mapNotNull null
             val ms = entry.substring(idx + 1).trim().toIntOrNull() ?: return@mapNotNull null
             id to ms
+        }.toMap()
+    }
+
+    /** Persist the sync delay for ONE title (key "imdb|type|s|e"; >0 = later).
+     *  Range ±60s with millisecond steps; serialized as "k=v,k=v". */
+    suspend fun setSubDelayForTitle(context: Context, titleKey: String, ms: Int) {
+        val clamped = ms.coerceIn(-60_000, 60_000)
+        context.settingsStore.edit { p ->
+            val cur = parseTitleDelays(p[KEY_SUB_DELAYS_BY_TITLE]).toMutableMap()
+            cur[titleKey] = clamped
+            p[KEY_SUB_DELAYS_BY_TITLE] = cur.entries.joinToString(",") { "${it.key}=${it.value}" }
+        }
+    }
+
+    /** "key=ms,key=ms" — title keys contain '|' and ':' but never ',' or '=';
+     *  tolerant of blank/garbage entries (they are simply dropped). */
+    private fun parseTitleDelays(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(',').mapNotNull { entry ->
+            val idx = entry.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            val key = entry.take(idx).trim()
+            if (key.isEmpty()) return@mapNotNull null
+            val ms = entry.substring(idx + 1).trim().toIntOrNull() ?: return@mapNotNull null
+            key to ms
         }.toMap()
     }
 

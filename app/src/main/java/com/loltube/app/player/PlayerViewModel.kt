@@ -145,9 +145,15 @@ class PlayerViewModel(
     private val _cueText = MutableStateFlow<String?>(null)
     val cueText: StateFlow<String?> = _cueText.asStateFlow()
 
-    /** Active per-source subtitle sync delay (ms). >0 = subtitles appear later. */
+    /** Active per-title subtitle sync delay (ms). >0 = subtitles appear later. */
     private val _subDelayMs = MutableStateFlow(0)
     val subDelayMs: StateFlow<Int> = _subDelayMs.asStateFlow()
+
+    /** True while the app-rendered subtitle overlay has cues loaded — gates
+     *  the in-player Sub-sync menu (embedded, exo-rendered tracks have no
+     *  app-side sync, so the menu hides for them). */
+    private val _subOverlayActive = MutableStateFlow(false)
+    val subOverlayActive: StateFlow<Boolean> = _subOverlayActive.asStateFlow()
 
     /** Subtitle appearance, rendered by the overlay (size / color / background). */
     data class SubStyle(val sizePct: Int, val color: com.loltube.app.data.SubColor, val bgPct: Int)
@@ -303,6 +309,18 @@ class PlayerViewModel(
     private var currentRequest: PlaybackRequest
         get() = _currentRequest.value
         set(value) { _currentRequest.value = value }
+
+    /** Per-title identity for subtitle-sync persistence: imdb|type|season|episode. */
+    private fun titleKey(): String? =
+        _currentRequest.value?.let { r -> "${r.imdbId}|${r.type}|${r.season}|${r.episode}" }
+
+    /** The user's saved per-title subtitle sync correction (0 = none yet). */
+    private fun titleSubDelay(): Int = titleKey()?.let { settings.subDelayByTitle[it] } ?: 0
+
+    /** Keep the overlay-active gate in step with the sidecar cue state. */
+    private fun syncOverlayActive() {
+        _subOverlayActive.value = sidecarCues.isNotEmpty()
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -753,8 +771,9 @@ class PlayerViewModel(
     /** Re-fetch the wyzie listing NOW (brand-new tokens — they rotate
      *  server-side) and immediately download the site's own pick. The last
      *  layer of the subtitle pipeline; also the first resort when nothing at
-     *  all was captured. Arms with sync=0 (a fresh listing is the site's own
-     *  track list for THIS episode). */
+     *  all was captured. Arms with the user's per-title correction on a
+     *  site-paired base of 0 (a fresh listing is the site's own track list
+     *  for THIS episode — nudges survive). */
     private suspend fun freshListingFallback() {
         if (sidecarCues.isNotEmpty()) return
         if (userTurnedSubsOff) return
@@ -772,11 +791,14 @@ class PlayerViewModel(
                 desiredSubLang = sub.language ?: sub.display
                 userTurnedSubsOff = false
                 _activeSubLabel.value = sub.display
-                _subDelayMs.value = 0
-                AppLog.d("Subs", "FRESH-LISTING subtitle \"${sub.display}\" armed: ${cues.size} cues, sync=0ms")
+                // site-paired base 0 + the user's per-title correction (survives re-arms)
+                _subDelayMs.value = titleSubDelay()
+                AppLog.d("Subs", "FRESH-LISTING subtitle \"${sub.display}\" armed: ${cues.size} cues, sync=${_subDelayMs.value}ms")
+                syncOverlayActive()
                 return
             }
         }
+        syncOverlayActive()
         AppLog.d("Subs", "fresh-listing subtitle unavailable too — menu selection stays available")
     }
 
@@ -787,8 +809,9 @@ class PlayerViewModel(
      * stream copy it is serving, the cue timeline matches the video by
      * construction (the /wyzie listing can differ by cut/release and drift
      * anywhere from seconds to minutes — that was the "subtitles at any
-     * timeline" bug). The sync offset resets to 0 for these; manual nudges
-     * still work on top.
+     * timeline" bug). The sync offset starts from the user's per-title
+     * correction (site-paired base 0) and survives re-arms; manual nudges
+     * keep working on top.
      */
     private fun armSiteSubtitle(sub: com.loltube.app.providers.SiteSubtitle): Boolean {
         val cues = runCatching { Subtitles.parse(sub.body) }.getOrDefault(emptyList())
@@ -801,14 +824,15 @@ class PlayerViewModel(
         desiredSubLang = settings.preferredSubtitleLang
         userTurnedSubsOff = false
         _activeSubLabel.value = if (sub.coupled) "Site-synced" else "Site fallback"
-        // site-synced = perfect timeline for THIS copy — never inherit the
-        // per-provider offset that was calibrated for a different subtitle file
-        _subDelayMs.value = 0
+        // site-synced = perfect timeline for THIS copy — base 0 plus the
+        // user's per-title correction, so manual nudges survive re-arms
+        _subDelayMs.value = titleSubDelay()
         disableAllTextTracks(player.value)
         AppLog.d(
             "Subs",
-            "SITE-SYNCED subtitle armed (captured body, ${cues.size} cues, sync=0) <- ${sub.url.take(90)}",
+            "SITE-SYNCED subtitle armed (captured body, ${cues.size} cues, sync=${_subDelayMs.value}ms) <- ${sub.url.take(90)}",
         )
+        syncOverlayActive()
         return true
     }
 
@@ -822,9 +846,10 @@ class PlayerViewModel(
     /** Download, parse and arm a subtitle for the overlay. [siteNative] marks
      *  tracks that came from the SITE'S OWN listing (page /wyzie call or player
      *  action): those are paired with the exact stream copy the site serves —
-     *  the timeline is correct by construction, so the per-provider sync
-     *  offset (calibrated for *generic* index tracks) is deliberately NOT
-     *  applied — manual nudges still work on top at any time. */
+     *  the timeline is correct by construction, so BOTH arms start from the
+     *  user's per-title correction (base 0 + their nudge) instead of a
+     *  per-provider offset calibrated for a different subtitle file. Manual
+     *  nudges still work on top at any time. */
     private suspend fun attachSubtitleCues(sub: Wyzie.Sub, siteNative: Boolean = false): Boolean {
         val dl = kotlinx.coroutines.withTimeoutOrNull(6_000) { Wyzie.download(sub) }
         if (dl == null) {
@@ -842,23 +867,26 @@ class PlayerViewModel(
         userTurnedSubsOff = false
         _activeSubLabel.value = sub.display
         if (siteNative) {
-            // site-paired track: exact timeline for THIS stream copy — sync 0
-            // (a legacy per-provider offset was calibrated for a different
-            // subtitle file and would re-break the timeline)
-            _subDelayMs.value = 0
+            // site-paired track: exact timeline for THIS stream copy — base 0
+            // plus the user's per-title correction (a legacy per-provider
+            // offset was calibrated for a different subtitle file and would
+            // re-break the timeline)
+            _subDelayMs.value = titleSubDelay()
             AppLog.d(
                 "Subs",
-                "SITE-PAIRED subtitle \"${sub.display}\" armed (site's own track pick): ${cues.size} cues, sync=0ms",
+                "SITE-PAIRED subtitle \"${sub.display}\" armed (site's own track pick): ${cues.size} cues, sync=${_subDelayMs.value}ms",
             )
         } else {
-            currentStream?.let {
-                _subDelayMs.value = settings.subDelayByProvider[it.provider] ?: 0
-            }
+            // generic index track: no per-provider offset inheritance (that
+            // dragged another title's calibration onto this one — the "very
+            // far off on some titles" bug); the per-title correction applies
+            _subDelayMs.value = titleSubDelay()
             AppLog.d(
                 "Subs",
                 "overlay subtitle \"${sub.display}\" armed: ${cues.size} cues, sync=${_subDelayMs.value}ms for ${currentStream?.provider?.label ?: "?"}",
             )
         }
+        syncOverlayActive()
         return true
     }
 
@@ -1066,7 +1094,8 @@ class PlayerViewModel(
                 sidecarSub = null
                 sidecarCues = emptyList()
             }
-            _subDelayMs.value = settings.subDelayByProvider[stream.provider] ?: 0
+            syncOverlayActive()
+            _subDelayMs.value = titleSubDelay()
             if (sidecarCues.isEmpty()) {
                 kotlinx.coroutines.withTimeoutOrNull(10_000) { preAttachSubtitle() }
             }
@@ -1147,6 +1176,7 @@ class PlayerViewModel(
             }
         }
         _player.value = null
+        _videoSize.value = null
 
         val built = PlayerEngine.build(
             context = context,
@@ -1429,10 +1459,10 @@ class PlayerViewModel(
      */
     fun nudgeStretch(vertical: Boolean, deltaPct: Int) {
         if (vertical) {
-            _stretchYPct.value = (_stretchYPct.value + deltaPct).coerceIn(100, 160)
+            _stretchYPct.value = (_stretchYPct.value + deltaPct).coerceIn(60, 160)
             viewModelScope.launch { SettingsStore.setStretchY(context, _stretchYPct.value) }
         } else {
-            _stretchXPct.value = (_stretchXPct.value + deltaPct).coerceIn(100, 160)
+            _stretchXPct.value = (_stretchXPct.value + deltaPct).coerceIn(60, 160)
             viewModelScope.launch { SettingsStore.setStretchX(context, _stretchXPct.value) }
         }
         AppLog.d("Stretch", (if (vertical) "vertical" else "horizontal") + " -> ${if (vertical) _stretchYPct.value else _stretchXPct.value}%")
@@ -1462,12 +1492,13 @@ class PlayerViewModel(
             userTurnedSubsOff = true // explicit Off — stay off across source switches
             disableAllTextTracks(player.value)
             AppLog.d("Subs", "subtitles off (user)")
+            syncOverlayActive()
             return
         }
         viewModelScope.launch {
-            // a menu track that comes from the site's own listing is site-paired
-            // (correct timeline by construction → sync 0); generic index
-            // tracks keep the persisted per-provider offset
+            // a menu track from the site's own listing is site-paired (correct
+            // timeline by construction); every arm now starts from the user's
+            // per-title correction, so nudges survive re-arms
             val siteNative = providerSubs.any { it.url == sub.url }
             if (!attachSubtitleCues(sub, siteNative = siteNative)) {
                 _message.value = "Couldn't download subtitle (${sub.display})"
@@ -1493,39 +1524,54 @@ class PlayerViewModel(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
             .build()
+        syncOverlayActive()
     }
 
     /**
-     * Nudge the per-source subtitle sync delay (ms). Positive = subtitles
+     * Nudge the per-title subtitle sync delay (ms). Positive = subtitles
      * appear LATER (the fix when they run ahead of the audio); negative =
      * earlier. Applied instantly — a pure display-side shift, exactly like
      * the sites' own timing adjusters (mapple's timingAdjustment, vidfast's
-     * subtitle offset) — and persisted PER PROVIDER, because each source's
-     * video copy is trimmed differently (up to a minute of drift is possible).
+     * subtitle offset) — and persisted PER TITLE (imdb|type|s|e), so the
+     * calibration survives reconnects, provider switches and re-arms.
      */
     fun nudgeSubDelay(deltaMs: Int) {
         setSubDelay(_subDelayMs.value + deltaMs)
     }
 
-    /** Direct set (the ±60s slider) — same instant + per-provider persistence. */
+    /** Direct set (the ±60s slider) — instant + PER-TITLE persistence: the
+     *  offset survives re-arms (reconnects, provider switches, episode jumps
+     *  re-apply it instead of wiping the user's nudge back to 0). */
     fun setSubDelay(ms: Int) {
         val next = ms.coerceIn(-60_000, 60_000)
         _subDelayMs.value = next
         _cueText.value = Subtitles.activeCueAt(sidecarCues, _positionMs.value, next)?.text
-        val provider = currentStream?.provider ?: return
-        viewModelScope.launch { SettingsStore.setSubDelayFor(context, provider, next) }
-        AppLog.d("Subs", "sync delay for ${provider.label} -> ${next}ms")
+        val key = titleKey()
+        if (key != null) {
+            viewModelScope.launch {
+                SettingsStore.setSubDelayForTitle(context, key, next)
+                settings = settings.copy(subDelayByTitle = settings.subDelayByTitle + (key to next))
+            }
+        }
+        AppLog.d("Subs", "sync delay for $key -> ${next}ms (per-title, survives re-arms)")
     }
 
+    /** Per-title reset to 0 — same instant + per-title persistence. */
     fun resetSubDelay() {
         _subDelayMs.value = 0
         _cueText.value = Subtitles.activeCueAt(sidecarCues, _positionMs.value, 0)?.text
-        val provider = currentStream?.provider ?: return
-        viewModelScope.launch { SettingsStore.setSubDelayFor(context, provider, 0) }
-        AppLog.d("Subs", "sync delay for ${provider.label} -> reset")
+        val key = titleKey()
+        if (key != null) {
+            viewModelScope.launch {
+                SettingsStore.setSubDelayForTitle(context, key, 0)
+                settings = settings.copy(subDelayByTitle = settings.subDelayByTitle + (key to 0))
+            }
+        }
+        AppLog.d("Subs", "sync delay for $key -> reset (per-title)")
     }
 
-    /** Re-read settings (subtitle appearance / stretch / sync may have changed). */
+    /** Re-read settings (subtitle appearance / stretch / aspect / sync may
+     *  have changed) — the live player picks them all up (ON_RESUME calls this). */
     fun refreshSubStyle() {
         viewModelScope.launch {
             settings = SettingsStore.read(context)
@@ -1536,9 +1582,8 @@ class PlayerViewModel(
             )
             _stretchYPct.value = settings.stretchYPct
             _stretchXPct.value = settings.stretchXPct
-            currentStream?.let {
-                _subDelayMs.value = settings.subDelayByProvider[it.provider] ?: 0
-            }
+            _aspectMode.value = settings.aspect
+            _subDelayMs.value = titleSubDelay()
         }
     }
 
@@ -1568,6 +1613,7 @@ class PlayerViewModel(
         mappleQualityProbed = false
         readySinceLastResolve = false
         _ladderTop.value = null
+        _videoSize.value = null
         viewModelScope.launch {
             settings = SettingsStore.read(context)
             // keep the watched position when switching sources manually
@@ -1609,6 +1655,8 @@ class PlayerViewModel(
         sidecarSub = null
         sidecarCues = emptyList()
         _cueText.value = null
+        _videoSize.value = null
+        syncOverlayActive()
         userTurnedSubsOff = false
         _embeddedTextTracks.value = emptyList()
         _message.value = "Loading S$season E$episode…"

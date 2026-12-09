@@ -62,21 +62,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.loltube.app.data.CatalogEntry
+import com.loltube.app.ui.theme.*
 
 /**
  * Standard catalog poster card: 2:3 artwork, bottom scrim, rating + year chips,
  * 2-line title below. Focus (mouse hover, touch press or D-pad) scales the card
- * and adds an amber glow + 2dp amber border so it is clearly readable on TV.
+ * and adds a blue glow + 2dp accent border so it is clearly readable on TV.
  */
 @Composable
 fun PosterCard(
@@ -90,7 +88,6 @@ fun PosterCard(
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "cardScale")
     val glow by animateFloatAsState(if (focused) 22f else 0f, label = "cardGlow")
     val cardShape = RoundedCornerShape(12.dp)
-    val glowColor = MaterialTheme.colorScheme.primary
 
     Column(
         modifier = modifier
@@ -104,12 +101,16 @@ fun PosterCard(
                 .graphicsLayer {
                     shadowElevation = glow
                     shape = cardShape
+                    // tint the focus shadow towards the Titan blue accent
+                    ambientColor = AccentBlue.copy(alpha = 0.4f)
+                    spotColor = AccentBlue.copy(alpha = 0.4f)
                 }
                 .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(ChipBg)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    // hairline definition on black; focus swaps to a bright accent edge
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) AccentMid else CardBorder,
                     shape = cardShape,
                 )
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -123,17 +124,12 @@ fun PosterCard(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to Color(0x96000000),
-                        )
-                    )
+                    .background(PosterScrim)
             )
             if (!entry.imdbRating.isNullOrEmpty() && entry.imdbRating != "0") {
                 Surface(
-                    color = Color(0xCC0A0A0E),
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    color = Color(0xCC101220),
+                    contentColor = TextPrimary,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -146,6 +142,7 @@ fun PosterCard(
                         Icon(
                             Icons.Filled.Star,
                             contentDescription = null,
+                            tint = RatingGold,
                             modifier = Modifier.size(11.dp),
                         )
                         Spacer(Modifier.width(3.dp))
@@ -153,14 +150,15 @@ fun PosterCard(
                             entry.imdbRating,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
                         )
                     }
                 }
             }
             if (entry.releaseInfo != null) {
                 Surface(
-                    color = Color(0x88000000),
-                    contentColor = Color.White,
+                    color = Color(0x88060609),
+                    contentColor = TextPrimary,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -180,7 +178,7 @@ fun PosterCard(
                 entry.name,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Start,
@@ -192,7 +190,7 @@ fun PosterCard(
     }
 }
 
-/** Row of content under a bold section header (with a small amber accent bar). */
+/** Row of content under a bold section header (with a small gradient accent bar). */
 @Composable
 fun MediaRow(
     title: String,
@@ -211,7 +209,7 @@ fun MediaRow(
                     .width(4.dp)
                     .height(16.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(AccentBrushH)
             )
             Spacer(Modifier.width(10.dp))
             Text(
@@ -234,7 +232,7 @@ fun MediaRow(
     }
 }
 
-/** Bold section header with a slim amber accent bar on the leading edge. */
+/** Bold section header with a slim gradient accent bar on the leading edge. */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Row(
@@ -246,7 +244,7 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
                 .width(4.dp)
                 .height(16.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary)
+                .background(AccentBrushH)
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -306,7 +304,7 @@ fun LoadingHint(text: String, modifier: Modifier = Modifier) {
  * Modern immersive loading screen - shown after a content is clicked and
  * while the stream is being resolved. Cinematic, poster-aware and animated,
  * instead of a bare spinner: poster backdrop with a slow Ken-Burns zoom,
- * ambient amber orbs drifting behind a dark scrim, the LoLTube wordmark,
+ * ambient blue-violet orbs drifting behind a dark scrim, the Titan wordmark,
  * the title, the live status line, an indeterminate sweep progress bar and
  * (optionally) a step checklist with done/active/pending states.
  */
@@ -358,13 +356,10 @@ fun ImmersiveLoading(
         ),
         label = "drift",
     )
-    val amber = MaterialTheme.colorScheme.primary
-    val amberSoft = Color(0xFFFFD54F)
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF06060A)),
+            .background(TitanBg),
     ) {
         // poster backdrop (if known) - slow zoom, heavily dimmed
         if (!posterUrl.isNullOrBlank()) {
@@ -381,7 +376,7 @@ fun ImmersiveLoading(
                     },
             )
         }
-        // ambient orbs - soft amber glows drifting, "cinema lobby" feel
+        // ambient orbs - soft blue/violet glows drifting, "cinema lobby" feel
         Box(
             Modifier
                 .offset(x = (30 + drift * 90).dp, y = (90 + drift * 60).dp)
@@ -389,7 +384,7 @@ fun ImmersiveLoading(
                 .alpha(0.10f + 0.05f * breath)
                 .background(
                     Brush.radialGradient(
-                        listOf(amber.copy(alpha = 0.9f), Color.Transparent),
+                        listOf(AccentBlue.copy(alpha = 0.30f), Color.Transparent),
                     ),
                     CircleShape,
                 )
@@ -402,7 +397,7 @@ fun ImmersiveLoading(
                 .alpha(0.08f + 0.04f * breath)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFFFF7043).copy(alpha = 0.9f), Color.Transparent),
+                        listOf(AccentViolet.copy(alpha = 0.28f), Color.Transparent),
                     ),
                     CircleShape,
                 )
@@ -438,31 +433,31 @@ fun ImmersiveLoading(
                         .alpha(0.9f + 0.1f * breath)
                         .background(
                             Brush.radialGradient(
-                                listOf(amber.copy(alpha = 0.35f), Color.Transparent),
+                                listOf(AccentBlue.copy(alpha = 0.35f), Color.Transparent),
                             ),
                         ),
                 ) {
-                    Surface(
-                        color = amber,
-                        shape = CircleShape,
-                        modifier = Modifier.size(38.dp),
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(AccentBrushH, CircleShape),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = Color(0xFF1A1200),
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color(0xFF060609),
+                            modifier = Modifier.size(26.dp),
+                        )
                     }
                 }
+                // Titan wordmark: single gradient-brushed ExtraBold headline
                 Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = amber, fontWeight = FontWeight.ExtraBold)) { append("LoL") }
-                        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Light)) { append("Tube") }
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "Titan",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        brush = WordmarkBrush,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
                 )
             }
 
@@ -471,7 +466,7 @@ fun ImmersiveLoading(
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = Color(0xFFEDEDF2),
+                    color = TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
@@ -495,7 +490,7 @@ fun ImmersiveLoading(
                         .offset(x = (sweep * 190f).dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color.Transparent, amberSoft, amber),
+                                listOf(Color.Transparent, AccentBlue, AccentViolet),
                             ),
                             RoundedCornerShape(2.dp),
                         )
@@ -530,7 +525,7 @@ fun ImmersiveLoading(
                                 StepState.DONE -> Icon(
                                     Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = amber,
+                                    tint = AccentMid,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 StepState.ACTIVE -> Box(
@@ -541,7 +536,7 @@ fun ImmersiveLoading(
                                         Modifier
                                             .size(18.dp)
                                             .alpha(0.25f + 0.75f * breath)
-                                            .background(amber, CircleShape)
+                                            .background(AccentBlue, CircleShape)
                                     )
                                 }
                                 StepState.PENDING -> Box(
@@ -554,7 +549,7 @@ fun ImmersiveLoading(
                                 label,
                                 fontSize = 13.sp,
                                 color = when (state) {
-                                    StepState.DONE -> Color(0xFFD8D8E0)
+                                    StepState.DONE -> TextSecondary
                                     StepState.ACTIVE -> Color.White
                                     StepState.PENDING -> Color(0x88FFFFFF)
                                 },
@@ -600,7 +595,6 @@ fun ModernBuffering(modifier: Modifier = Modifier) {
         ),
         label = "breath",
     )
-    val amber = MaterialTheme.colorScheme.primary
 
     AnimatedVisibility(
         visible = visible,
@@ -615,7 +609,7 @@ fun ModernBuffering(modifier: Modifier = Modifier) {
                     .size(120.dp)
                     .alpha(0.28f * breath)
                     .background(
-                        Brush.radialGradient(listOf(amber.copy(alpha = 0.55f), Color.Transparent)),
+                        Brush.radialGradient(listOf(AccentViolet.copy(alpha = 0.55f), Color.Transparent)),
                         CircleShape,
                     )
             )
@@ -623,7 +617,7 @@ fun ModernBuffering(modifier: Modifier = Modifier) {
                 rotate(degrees = rotation) {
                     drawArc(
                         brush = Brush.sweepGradient(
-                            listOf(Color.Transparent, Color(0xFFFFD54F), amber, Color.Transparent),
+                            listOf(Color.Transparent, AccentBlue, AccentViolet, Color.Transparent),
                         ),
                         startAngle = -60f,
                         sweepAngle = 300f,

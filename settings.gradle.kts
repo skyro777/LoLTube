@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LoLTube"
+rootProject.name = "Titan"
 include(":app")

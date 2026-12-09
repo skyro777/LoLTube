@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -82,6 +83,7 @@ import com.loltube.app.ui.components.EmptyHint
 import com.loltube.app.ui.components.LoadingHint
 import com.loltube.app.ui.components.PosterCard
 import com.loltube.app.ui.components.SectionHeader
+import com.loltube.app.ui.theme.*
 import com.loltube.app.util.Format
 import kotlinx.coroutines.delay
 
@@ -106,11 +108,9 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    // Fixed pitch-black Titan backdrop: the gradient stays put behind scrolling content.
+    Box(Modifier.fillMaxSize().titanBackdrop()) {
+    Column(Modifier.fillMaxSize()) {
         // header: wordmark + search + settings
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -122,24 +122,22 @@ fun HomeScreen(
                 painter = painterResource(R.mipmap.ic_launcher_bg),
                 contentDescription = null,
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp)),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                "LoLTube",
+                "Titan",
                 style = MaterialTheme.typography.headlineSmall.copy(
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary,
-                        )
-                    ),
+                    brush = WordmarkBrush,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.2.sp,
                 ),
             )
             Spacer(Modifier.width(14.dp))
+            val searchInteraction = remember { MutableInteractionSource() }
+            val searchFocused by searchInteraction.collectIsFocusedAsState()
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = vm::setQuery,
@@ -153,31 +151,38 @@ fun HomeScreen(
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = TextSecondary,
                     )
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(26.dp),
+                interactionSource = searchInteraction,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    focusedContainerColor = ChipBg,
+                    unfocusedContainerColor = ChipBg,
+                    focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    cursorColor = AccentBlue,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedPlaceholderColor = TextSecondary,
+                    unfocusedPlaceholderColor = TextSecondary,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .border(
+                        width = if (searchFocused) 1.5.dp else 1.dp,
+                        color = if (searchFocused) AccentBlue else PanelBorder,
+                        shape = RoundedCornerShape(26.dp),
+                    ),
             )
             val settingsInteraction = remember { MutableInteractionSource() }
             val settingsFocused by settingsInteraction.collectIsFocusedAsState()
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = ChipBg,
                 border = if (settingsFocused) {
-                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    BorderStroke(1.5.dp, AccentBlue)
                 } else null,
                 modifier = Modifier.padding(start = 6.dp),
             ) {
@@ -187,8 +192,8 @@ fun HomeScreen(
                 ) {
                     Icon(
                         Icons.Filled.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = "Open settings",
+                        tint = TextPrimary,
                     )
                 }
             }
@@ -211,47 +216,45 @@ fun HomeScreen(
             )
         }
     }
+    } // Titan backdrop Box
 }
 
 /** Modern segmented pill control for Home / Movies / Series. */
 @Composable
 private fun SegmentedTabs(selectedTab: Int, onTab: (Int) -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            .padding(4.dp),
+    Surface(
+        color = Color(0xE614162A),
+        contentColor = TextSecondary,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, PanelBorder),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        listOf("Home", "Movies", "Series").forEachIndexed { i, label ->
-            val selected = selectedTab == i
-            val interaction = remember { MutableInteractionSource() }
-            val focused by interaction.collectIsFocusedAsState()
-            Surface(
-                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(interactionSource = interaction, indication = null) { onTab(i) }
-                    .border(
-                        width = if (focused) 1.5.dp else 0.dp,
-                        color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        shape = RoundedCornerShape(10.dp),
-                    ),
-            ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(4.dp),
+        ) {
+            listOf("Home", "Movies", "Series").forEachIndexed { i, label ->
+                val selected = selectedTab == i
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
                 Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
                     contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) AccentBrushH else SolidColor(Color.Transparent))
+                        .clickable(interactionSource = interaction, indication = null) { onTab(i) }
+                        .border(
+                            width = if (focused) 1.5.dp else 0.dp,
+                            color = if (focused) AccentBlue else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                        ),
                 ) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) TextPrimary else TextSecondary,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
@@ -381,8 +384,8 @@ private fun HeroCarousel(items: List<CatalogEntry>, onOpen: (String, String) -> 
                         .size(if (i == current) 7.dp else 5.dp)
                         .clip(CircleShape)
                         .background(
-                            if (i == current) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline
+                            if (i == current) AccentBrushH
+                            else SolidColor(CardBorder)
                         )
                 )
             }
@@ -397,7 +400,7 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "heroScale")
     val glow by animateFloatAsState(if (focused) 26f else 0f, label = "heroGlow")
     val cardShape = RoundedCornerShape(16.dp)
-    val glowColor = MaterialTheme.colorScheme.primary
+    val glowSpot = AccentBlue.copy(alpha = 0.45f)
 
     Box(
         modifier = Modifier
@@ -408,12 +411,13 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
                 scaleY = scale
                 shadowElevation = glow
                 shape = cardShape
+                spotColor = glowSpot
             }
             .clip(cardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(CardBg)
             .border(
                 width = if (focused) 2.dp else 0.dp,
-                color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                color = if (focused) AccentMid else Color.Transparent,
                 shape = cardShape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
@@ -427,13 +431,7 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.35f to Color(0x14000000),
-                        0.55f to Color.Transparent,
-                        1f to Color(0xE6000000),
-                    )
-                )
+                .background(HeroScrim)
         )
         Column(
             modifier = Modifier
@@ -444,7 +442,7 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
                 entry.name,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -457,33 +455,32 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
                     HeroChip(
                         text = entry.imdbRating,
                         icon = Icons.Filled.Star,
-                        iconTint = MaterialTheme.colorScheme.primary,
+                        iconTint = RatingGold,
                     )
                 }
                 entry.releaseInfo?.let { HeroChip(text = it.take(4)) }
             }
             Spacer(Modifier.height(10.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(20.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(AccentBrushH)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        "Open",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+                Text(
+                    "Open",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }
@@ -493,12 +490,13 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
 private fun HeroChip(
     text: String,
     icon: ImageVector? = null,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    iconTint: Color = TextPrimary,
 ) {
     Surface(
-        color = Color(0xA60A0A0E),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = Color(0xCC101220),
+        contentColor = TextPrimary,
         shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, ChipBorder),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -546,7 +544,7 @@ private fun ContinueCard(
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "contScale")
     val glow by animateFloatAsState(if (focused) 20f else 0f, label = "contGlow")
     val cardShape = RoundedCornerShape(12.dp)
-    val glowColor = MaterialTheme.colorScheme.primary
+    val glowSpot = AccentBlue.copy(alpha = 0.45f)
 
     Column(
         modifier = Modifier
@@ -564,12 +562,13 @@ private fun ContinueCard(
                 .graphicsLayer {
                     shadowElevation = glow
                     shape = cardShape
+                    spotColor = glowSpot
                 }
                 .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(CardBg)
                 .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) AccentMid else CardBorder,
                     shape = cardShape,
                 ),
         ) {
@@ -596,7 +595,7 @@ private fun ContinueCard(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(38.dp)
-                    .background(Color(0x66000000), CircleShape)
+                    .background(Color(0x66101220), CircleShape)
                     .padding(6.dp),
             )
             val pct = if (wp.durationMs > 0) wp.positionMs.toFloat() / wp.durationMs else 0f
@@ -606,7 +605,7 @@ private fun ContinueCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth(pct.coerceIn(0.02f, 1f))
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(AccentBrushH)
                 )
             }
         }
@@ -618,14 +617,14 @@ private fun ContinueCard(
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 "${Format.time(wp.positionMs)} / ${Format.time(wp.durationMs)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = TextSecondary,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -750,19 +749,26 @@ private fun GenreGridTab(
 fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Surface(
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(20.dp),
-        border = if (focused) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) AccentBrushH else SolidColor(ChipBg))
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = when {
+                    focused -> AccentBlue
+                    selected -> Color.Transparent
+                    else -> ChipBorder
+                },
+                shape = RoundedCornerShape(20.dp),
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
+            color = if (selected) TextPrimary else TextSecondary,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         )

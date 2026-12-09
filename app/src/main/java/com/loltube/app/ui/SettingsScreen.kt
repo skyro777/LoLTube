@@ -69,7 +69,6 @@ import com.loltube.app.data.QualityMode
 import com.loltube.app.data.SettingsStore
 import com.loltube.app.data.SubColor
 import com.loltube.app.data.SubSize
-import com.loltube.app.providers.ProviderId
 import com.loltube.app.util.StorageJanitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -100,7 +99,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLogs: () -> Unit) {
             modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 16.dp),
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Column {
                 Text(
@@ -277,67 +276,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLogs: () -> Unit) {
                 }
             }
 
-            // ---- subtitle sync per source ----
+            // ---- subtitle sync (adjusted in the player, per title) ----
             item {
                 SettingsCard(title = "Subtitle sync", icon = Icons.Filled.Timer) {
                     CardDescription(
-                        "Each source's video copy is trimmed differently, so one subtitle file can run " +
-                            "far ahead or behind depending on the source. Drag the slider (±60 seconds, " +
-                            "millisecond precision) or use the fine buttons — the offset sticks per source. " +
-                            "(The fastest way: the Sync button while playing.)"
+                        "Sync is adjusted while watching: open the Sub-sync menu in the player " +
+                            "and nudge the offset. Titan remembers your offset per title - each " +
+                            "movie or episode keeps its own calibration, so a title you fix stays fixed."
                     )
-                    Spacer(Modifier.height(4.dp))
-                    ProviderId.entries.forEach { p ->
-                        val delay = settings.subDelayByProvider[p] ?: 0
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    p.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    formatDelay(delay),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (delay != 0) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            var local by remember(delay) { mutableFloatStateOf(delay / 1000f) }
-                            Slider(
-                                value = local,
-                                onValueChange = { local = it },
-                                onValueChangeFinished = {
-                                    scope.launch {
-                                        SettingsStore.setSubDelayFor(context, p, (local * 1000f).roundToInt())
-                                    }
-                                },
-                                valueRange = -60f..60f,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                listOf(-5_000, -1_000, -100).forEach { d ->
-                                    OutlinedButton(onClick = {
-                                        scope.launch { SettingsStore.setSubDelayFor(context, p, delay + d) }
-                                    }) { Text("−${absSec(d)}s") }
-                                }
-                                OutlinedButton(onClick = {
-                                    scope.launch { SettingsStore.setSubDelayFor(context, p, 0) }
-                                }) { Text("0") }
-                                listOf(100, 1_000, 5_000).forEach { d ->
-                                    OutlinedButton(onClick = {
-                                        scope.launch { SettingsStore.setSubDelayFor(context, p, delay + d) }
-                                    }) { Text("+${absSec(d)}s") }
-                                }
-                            }
-                        }
-                    }
-                    CardDescription("− = subtitles earlier · + = subtitles later · range ±60s")
                 }
             }
 
@@ -422,7 +368,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLogs: () -> Unit) {
                         cacheBytes = withContext(Dispatchers.IO) { StorageJanitor.usedBytes(context) }
                     }
                     CardDescription(
-                        "LoLTube uses the cache to run 4K smoothly while playing — nothing is " +
+                        "Titan uses the cache to run 4K smoothly while playing — nothing is " +
                             "erased mid-playback. When the app closes (or on demand below) the video cache, " +
                             "subtitle files, images and WebView data are erased, so storage never balloons " +
                             "and every session starts fresh (that also fixes sources that stopped loading)."
@@ -476,7 +422,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLogs: () -> Unit) {
                         OutlinedButton(onClick = onOpenLogs) { Text("View logs") }
                     }
                     CardDescription(
-                        "LoLTube resolves streams by running each site's player in a background WebView and " +
+                        "Titan resolves streams by running each site's player in a background WebView and " +
                             "capturing the video manifest, then plays it in the native engine (Media3/ExoPlayer) " +
                             "with tuned 4K buffers and aspect control.",
                     )
@@ -487,26 +433,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenLogs: () -> Unit) {
     }
 }
 
-/** "+2.35s" / "−1.00s" / "0s" for the per-source sync display (ms precision). */
-private fun formatDelay(ms: Int): String {
-    val s = kotlin.math.abs(ms) / 1000f
-    val sign = when {
-        ms > 0 -> "+"
-        ms < 0 -> "−"
-        else -> ""
-    }
-    return "$sign${"%.2f".format(s)}s"
-}
-
-/** "5", "1", "0.1" — compact seconds for fine-adjust buttons. */
-private fun absSec(ms: Int): String {
-    val s = kotlin.math.abs(ms) / 1000f
-    return if (s >= 1) "%.0f".format(s) else "%.1f".format(s)
-}
-
 /**
- * Manual-stretch slider row (100–160%), persisted on release. Works on top of
- * the selected aspect mode: 100% leaves that mode untouched.
+ * Manual-stretch slider row (60–160%, 100 = off), persisted on release. Works
+ * on top of the selected aspect mode: 100% leaves that mode untouched; below
+ * 100% squeezes the frame (60–99%) to counter-stretch over-stretched copies.
  */
 @Composable
 private fun StretchSlider(
@@ -529,12 +459,13 @@ private fun StretchSlider(
             value = local,
             onValueChange = { local = it },
             onValueChangeFinished = { onCommit(local.roundToInt()) },
-            valueRange = 100f..160f,
+            valueRange = 60f..160f,
         )
     }
 }
 
-/** Rounded card grouping related settings under a bold header with an amber icon. */
+/** Rounded card grouping related settings under a bold header with a themed
+ *  accent icon (primary color — auto-adapts to the light/dark theme). */
 @Composable
 private fun SettingsCard(title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
     Surface(
@@ -672,7 +603,7 @@ fun LogsScreen(onBack: () -> Unit) {
             val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, text)
-                putExtra(android.content.Intent.EXTRA_TITLE, "LoLTube logs")
+                putExtra(android.content.Intent.EXTRA_TITLE, "Titan logs")
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(android.content.Intent.createChooser(intent, "Share logs"))

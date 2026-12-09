@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.loltube.app.data.LoLTubeDir
 import com.loltube.app.ui.AppNav
-import com.loltube.app.ui.theme.LoLTubeTheme
+import com.loltube.app.ui.theme.TitanTheme
 import com.loltube.app.util.StorageJanitor
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         LoLTubeDir.init(this)
         setContent {
-            LoLTubeTheme {
+            TitanTheme {
                 AppNav()
             }
         }

@@ -1,6 +1,7 @@
 package com.loltube.app.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,6 +68,20 @@ import com.loltube.app.data.ProgressStore
 import com.loltube.app.providers.ProviderId
 import com.loltube.app.ui.components.ImmersiveLoading
 import com.loltube.app.ui.components.SectionHeader
+import com.loltube.app.ui.theme.AccentBlue
+import com.loltube.app.ui.theme.AccentBrushH
+import com.loltube.app.ui.theme.AccentMid
+import com.loltube.app.ui.theme.AccentViolet
+import com.loltube.app.ui.theme.CardBg
+import com.loltube.app.ui.theme.CardBorder
+import com.loltube.app.ui.theme.ChipBg
+import com.loltube.app.ui.theme.ChipBorder
+import com.loltube.app.ui.theme.PanelBorder
+import com.loltube.app.ui.theme.PosterScrim
+import com.loltube.app.ui.theme.RatingGold
+import com.loltube.app.ui.theme.TextPrimary
+import com.loltube.app.ui.theme.TextSecondary
+import com.loltube.app.ui.theme.titanBackdrop
 import com.loltube.app.util.Format
 
 @Composable
@@ -112,41 +128,40 @@ fun DetailsScreen(
         return
     }
 
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        item { HeroSection(details, onBack) }
-        item { InfoSection(details) }
-        item {
-            PlaySection(
-                details = details,
-                state = state,
-                onProvider = vm::setProvider,
-                onPlay = onPlay,
-            )
-        }
-        if (details.type == "series") {
+    // fixed Titan backdrop painted behind the whole scroll so the gradient never moves
+    Box(Modifier.fillMaxSize().titanBackdrop()) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item { HeroSection(details, onBack) }
+            item { InfoSection(details) }
             item {
-                Column {
-                    SectionHeader("Episodes")
-                    SeasonChips(details, state.selectedSeason, vm::setSeason)
-                }
-            }
-            val season = details.episodes.filter { it.season == state.selectedSeason }
-            items(season, key = { it.id.ifEmpty { "${it.season}-${it.number}" } }) { ep ->
-                EpisodeRow(
-                    ep = ep,
-                    watched = "${ep.season}:${ep.number}" in state.watchedEpisodes,
-                    progress = state.episodeProgress["${ep.season}:${ep.number}"],
-                    onPlay = {
-                        onPlay(details.imdbId, details.type, ep.season, ep.number, state.provider, 0)
-                    },
+                PlaySection(
+                    details = details,
+                    state = state,
+                    onProvider = vm::setProvider,
+                    onPlay = onPlay,
                 )
             }
+            if (details.type == "series") {
+                item {
+                    Column {
+                        SectionHeader("Episodes")
+                        SeasonChips(details, state.selectedSeason, vm::setSeason)
+                    }
+                }
+                val season = details.episodes.filter { it.season == state.selectedSeason }
+                items(season, key = { it.id.ifEmpty { "${it.season}-${it.number}" } }) { ep ->
+                    EpisodeRow(
+                        ep = ep,
+                        watched = "${ep.season}:${ep.number}" in state.watchedEpisodes,
+                        progress = state.episodeProgress["${ep.season}:${ep.number}"],
+                        onPlay = {
+                            onPlay(details.imdbId, details.type, ep.season, ep.number, state.provider, 0)
+                        },
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(48.dp)) }
         }
-        item { Spacer(Modifier.height(48.dp)) }
     }
 }
 
@@ -161,14 +176,14 @@ private fun HeroSection(details: MediaDetails, onBack: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            // top scrim for the back button, bottom scrim fading into the background
+            // top scrim for the back button, bottom scrim melting into the Titan background
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(110.dp)
                     .background(
                         Brush.verticalGradient(
-                            0.55f to Color(0x99000000),
+                            0.55f to Color(0x99060609),
                             1f to Color.Transparent,
                         )
                     )
@@ -181,20 +196,22 @@ private fun HeroSection(details: MediaDetails, onBack: () -> Unit) {
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            1f to MaterialTheme.colorScheme.background,
+                            0.45f to Color(0x66060609),
+                            1f to Color(0xF2060609),
                         )
                     )
             )
             Surface(
-                color = Color(0x66000000),
+                color = Color(0x88101220),
                 shape = CircleShape,
+                border = BorderStroke(1.dp, PanelBorder),
                 modifier = Modifier.padding(8.dp),
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = TextPrimary,
                     )
                 }
             }
@@ -216,8 +233,8 @@ private fun HeroSection(details: MediaDetails, onBack: () -> Unit) {
                         shape = posterShape
                     }
                     .clip(posterShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, posterShape),
+                    .background(CardBg)
+                    .border(1.dp, CardBorder, posterShape),
             ) {
                 AsyncImage(
                     model = details.poster,
@@ -241,6 +258,7 @@ private fun HeroSection(details: MediaDetails, onBack: () -> Unit) {
                         details.name,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -265,12 +283,13 @@ private fun HeroSection(details: MediaDetails, onBack: () -> Unit) {
 private fun MetaChip(
     text: String,
     icon: ImageVector? = null,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconTint: Color = RatingGold,
 ) {
     Surface(
-        color = Color(0xB30A0A0E),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = Color(0xCC101220),
+        contentColor = TextSecondary,
         shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, ChipBorder),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -296,13 +315,10 @@ private fun InfoSection(details: MediaDetails) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(details.genres) { g ->
                     Surface(
-                        color = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = ChipBg,
+                        contentColor = TextSecondary,
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                        ),
+                        border = BorderStroke(1.dp, ChipBorder),
                     ) {
                         Text(
                             g,
@@ -402,27 +418,21 @@ private fun PlaySection(
         val focused by interaction.collectIsFocusedAsState()
         val glow by animateFloatAsState(if (focused) 24f else 0f, label = "playGlow")
         val buttonShape = RoundedCornerShape(16.dp)
-        val glowColor = MaterialTheme.colorScheme.primary
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .graphicsLayer {
-                    shadowElevation = glow
-                    shape = buttonShape
-                }
-                .clip(buttonShape)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary,
-                        )
-                    )
+                .shadow(
+                    elevation = glow.dp,
+                    shape = buttonShape,
+                    spotColor = AccentBlue.copy(alpha = 0.45f),
+                    ambientColor = AccentViolet.copy(alpha = 0.30f),
                 )
+                .clip(buttonShape)
+                .background(AccentBrushH)
                 .border(
                     width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                    color = if (focused) AccentMid else Color.Transparent,
                     shape = buttonShape,
                 )
                 .clickable(
@@ -438,7 +448,7 @@ private fun PlaySection(
                 Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = Color.White,
                     modifier = Modifier.size(28.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -446,7 +456,7 @@ private fun PlaySection(
                     playLabel,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -460,24 +470,38 @@ private fun PlaySection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(Modifier.weight(1f)) {
-                OutlinedButton(
-                    onClick = { providerMenu = true },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
+                val chipShape = RoundedCornerShape(14.dp)
+                Box(
+                    Modifier
                         .fillMaxWidth()
-                        .height(46.dp),
+                        .height(46.dp)
+                        .clip(chipShape)
+                        .background(ChipBg)
+                        .border(1.dp, PanelBorder, chipShape)
+                        .clickable { providerMenu = true }
                 ) {
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        state.provider?.label
-                            ?: if (details.type == "series") "Auto (Vidfast first)"
-                            else "Auto (Vidcore first)",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.align(Alignment.Center),
+                    ) {
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = TextSecondary)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            state.provider?.label
+                                ?: if (details.type == "series") "Auto (Vidfast first)"
+                                else "Auto (Vidcore first)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                DropdownMenu(
+                    expanded = providerMenu,
+                    onDismissRequest = { providerMenu = false },
+                    containerColor = CardBg,
+                ) {
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -496,18 +520,34 @@ private fun PlaySection(
                 }
             }
             if (details.type == "movie" && movieResumeMs > 0) {
-                OutlinedButton(
-                    onClick = { onPlay(details.imdbId, details.type, null, null, state.provider, -1L) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(46.dp),
+                val ghostShape = RoundedCornerShape(14.dp)
+                Box(
+                    Modifier
+                        .height(46.dp)
+                        .clip(ghostShape)
+                        .background(ChipBg)
+                        .border(1.dp, PanelBorder, ghostShape)
+                        .clickable { onPlay(details.imdbId, details.type, null, null, state.provider, -1L) }
                 ) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Start over")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Start over",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -551,7 +591,7 @@ private fun EpisodeRow(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val focusAlpha by animateFloatAsState(if (focused) 0.10f else 0f, label = "epFocus")
-    val thumbShape = RoundedCornerShape(10.dp)
+    val thumbShape = RoundedCornerShape(8.dp)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -559,7 +599,7 @@ private fun EpisodeRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = focusAlpha))
+            .background(AccentBlue.copy(alpha = focusAlpha))
             .clickable(interactionSource = interaction, indication = null, onClick = onPlay)
             .padding(6.dp),
     ) {
@@ -567,7 +607,8 @@ private fun EpisodeRow(
             Modifier
                 .size(width = 144.dp, height = 81.dp)
                 .clip(thumbShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(CardBg)
+                .border(1.dp, CardBorder, thumbShape)
         ) {
             ep.thumbnail?.let {
                 AsyncImage(
@@ -577,19 +618,15 @@ private fun EpisodeRow(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // Titan poster scrim so the thumb melts into the card
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.5f to Color.Transparent,
-                            1f to Color(0x96000000),
-                        )
-                    )
+                    .background(PosterScrim)
             )
             Surface(
-                color = Color(0xCC0A0A0E),
-                contentColor = MaterialTheme.colorScheme.primary,
+                color = Color(0xCC101220),
+                contentColor = TextSecondary,
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -620,7 +657,7 @@ private fun EpisodeRow(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth(frac)
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(AccentBrushH)
                 )
             }
         }
@@ -648,11 +685,11 @@ private fun EpisodeRow(
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ep.firstAired?.take(10)?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Spacer(Modifier.width(10.dp))
                 }
                 ep.runtimeMin?.let {
-                    Text("${it}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${it}m", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     Spacer(Modifier.width(10.dp))
                 }
                 ep.rating?.let { r ->
@@ -661,11 +698,11 @@ private fun EpisodeRow(
                             Icon(
                                 Icons.Filled.Star,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = RatingGold,
                                 modifier = Modifier.size(11.dp),
                             )
                             Spacer(Modifier.width(2.dp))
-                            Text(r, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(r, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         }
                     }
                 }
@@ -684,7 +721,7 @@ private fun EpisodeRow(
                 Text(
                     ep.overview,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

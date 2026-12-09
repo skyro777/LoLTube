@@ -13,8 +13,9 @@ android {
         applicationId = "com.loltube.app"
         minSdk = 28 // Android 9 (many TVs still ship with it)
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.12.0"
+        versionCode = 13
+        versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     val ksFile = rootProject.file("keystore/loltube-release.p12")
@@ -93,4 +94,12 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     // SimpleCache index storage for the segment cache / turbo prefetch
     implementation("androidx.media3:media3-database:$media3")
+
+    // Instrumented Compose UI tests (self-test in GitHub Actions emulator)
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

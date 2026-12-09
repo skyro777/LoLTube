@@ -9,6 +9,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.loltube.app.ui.components.ImmersiveLoading
+import com.loltube.app.ui.theme.PanelBorder
+import com.loltube.app.ui.theme.TextPrimary
 import com.loltube.app.util.AppLog
 
 /**
@@ -129,14 +132,15 @@ fun WebViewPlayerScreen(url: String, onBack: () -> Unit) {
 
         // small always-visible back button so the user can never get stuck
         Surface(
-            color = Color(0x88000000),
+            color = Color(0x88101220),
             shape = CircleShape,
+            border = BorderStroke(1.dp, PanelBorder),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp),
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary)
             }
         }
     }

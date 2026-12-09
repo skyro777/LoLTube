@@ -15,7 +15,7 @@ object AppLog {
         get() = synchronized(buffer) { buffer.toList() }
 
     fun d(tag: String, msg: String) {
-        android.util.Log.d("LoLTube/$tag", msg)
+        android.util.Log.d("Titan/$tag", msg)
         val line = "[${fmt.format(Date())}] [$tag] $msg"
         synchronized(buffer) {
             buffer.addLast(line)
@@ -24,7 +24,7 @@ object AppLog {
     }
 
     fun e(tag: String, msg: String, t: Throwable? = null) {
-        android.util.Log.e("LoLTube/$tag", msg, t)
+        android.util.Log.e("Titan/$tag", msg, t)
         val line = when (t) {
             null -> "[${fmt.format(Date())}] [$tag] ERROR $msg"
             else -> {

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   apk:
-    name: Build LoLTube (debug + release)
+    name: Build Titan (debug + release)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -44,14 +44,14 @@ jobs:
       - name: Rename artifacts
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/LoLTube-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk out/LoLTube-release.apk || true
+          cp app/build/outputs/apk/debug/app-debug.apk out/Titan-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk out/Titan-release.apk || true
           ls -la out/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LoLTube-APK
+          name: Titan-APK
           path: out/*.apk
           retention-days: 30
 
@@ -62,8 +62,8 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest out/*.apk \
-            --title "LoLTube Latest Build" \
-            --notes "Automated build of \`main\` @ ${GITHUB_SHA::7}. Install **LoLTube-release.apk** (signed, smoothest playback). The debug APK is for diagnostics." \
+            --title "Titan Latest Build" \
+            --notes "Automated build of \`main\` @ ${GITHUB_SHA::7}. Install **Titan-release.apk** (signed, smoothest playback). The debug APK is for diagnostics." \
             --latest
 
       - name: Versioned release (tags)
@@ -72,6 +72,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/*.apk \
-            --title "LoLTube $GITHUB_REF_NAME" \
+            --title "Titan $GITHUB_REF_NAME" \
             --notes "Release $GITHUB_REF_NAME" \
             --latest

@@ -1,0 +1,113 @@
+name: Android self-test
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    name: Self-test (API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 28]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug + androidTest APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace --no-daemon
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls /dev/kvm
+
+      - name: Run instrumented tests + launch smoke + screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save -feature -Vulkan"
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            set -x
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mkdir -p artifacts
+
+            # 1) instrumented Compose tests (the self-test suite)
+            adb shell am instrument -w com.loltube.app.test/androidx.test.runner.AndroidJUnitRunner > artifacts/instrumentation.txt 2>&1
+            INSTRUMENTATION_STATUS=$?
+            cat artifacts/instrumentation.txt
+            if [ "$INSTRUMENTATION_STATUS" -ne 0 ]; then
+              echo "INSTRUMENTATION FAILED (exit code $INSTRUMENTATION_STATUS)"
+              exit 1
+            fi
+            if grep -qE "INSTRUMENTATION_FAILED|INSTRUMENTATION_CODE: -1|There (was|were) [0-9]+ failures?|Tests in error|AssertionError|Test run failed" artifacts/instrumentation.txt; then
+              echo "TEST FAILURES DETECTED"
+              exit 1
+            fi
+            if ! grep -qE "OK \([0-9]+ tests?\)" artifacts/instrumentation.txt; then
+              echo "NO 'OK (N tests)' SUCCESS MARKER FOUND IN INSTRUMENTATION OUTPUT"
+              exit 1
+            fi
+            echo "Instrumented Compose tests: PASSED"
+
+            # 2) cold launch smoke — the app must start, render home, and stay alive
+            adb logcat -c
+            adb shell am start -W -n com.loltube.app/.MainActivity > artifacts/am-start.txt 2>&1
+            cat artifacts/am-start.txt
+            grep -q "Status: ok" artifacts/am-start.txt || { echo "AM START FAILED"; exit 1; }
+            sleep 25
+            if ! adb shell pidof com.loltube.app > /dev/null; then echo "PROCESS DEAD AFTER LAUNCH"; exit 1; fi
+            adb exec-out screencap -p > artifacts/home-api${{ matrix.api-level }}.png
+
+            # 3) seeded monkey fuzz — 800 random gestures, a crash is a hard failure
+            adb shell monkey -p com.loltube.app -s 42 --throttle 300 -v 800 > artifacts/monkey.txt 2>&1
+            MONKEY_STATUS=$?
+            tail -n 25 artifacts/monkey.txt
+            if [ "$MONKEY_STATUS" -ne 0 ] || grep -qE "CRASH|aborted due to error" artifacts/monkey.txt; then
+              echo "MONKEY FAILED (exit code $MONKEY_STATUS)"
+              exit 1
+            fi
+            if ! grep -q "Events injected: 800" artifacts/monkey.txt; then
+              echo "MONKEY DID NOT COMPLETE ITS 800 SEEDED EVENTS"
+              exit 1
+            fi
+
+            # 4) crash gate over the whole launch + fuzz session
+            if adb logcat -d | grep -qE "FATAL EXCEPTION|ANR in com.loltube.app"; then
+              echo "CRASH DETECTED"
+              adb logcat -d > artifacts/logcat.txt
+              exit 1
+            fi
+            adb logcat -d > artifacts/logcat.txt
+            echo "SELF-TEST PASSED"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-api${{ matrix.api-level }}
+          path: artifacts/
+          retention-days: 14

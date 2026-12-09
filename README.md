@@ -1,17 +1,17 @@
-# LoLTube
+# Titan
 
-**LoLTube** is a native Android app (Android 9+) that catalogs IMDb movies & series and plays them through free public streaming sources — with a playback engine built specifically for **smooth, buffer-free 4K** and **full aspect-ratio control** (no more black bars). Works on phones, tablets and **Android TV with the D-pad remote**.
+**Titan** is a native Android app (Android 9+) that catalogs IMDb movies & series and plays them through free public streaming sources — with a playback engine built specifically for **smooth, buffer-free 4K** and **full aspect-ratio control** (no more black bars). Works on phones, tablets and **Android TV with the D-pad remote**.
 
-> Personal-use project. LoLTube hosts no content — it only resolves streams from third-party public embed players (vidfast.vc / vidcore.io / mapple.fun) the same way a browser would, then plays the resulting HLS/DASH manifest in its own native player.
+> Personal-use project. Titan hosts no content — it only resolves streams from third-party public embed players (vidfast.vc / vidcore.io / mapple.fun) the same way a browser would, then plays the resulting HLS/DASH manifest in its own native player.
 
 ## Downloads
 
-**Two apps now live in this repo: LoLTube (Android 9+, TV/phone) and Titan (Windows 10/11).**
+**Two apps now live in this repo: Titan (Android 9+, TV/phone) and Titan (Windows 10/11).**
 
 **Android — grab the APK from the [**Latest Build** release](../../releases/tag/latest):**
 
-- **`LoLTube-release.apk`** — signed release build, best playback performance (this is the one you want)
-- `LoLTube-debug.apk` — diagnostics build
+- **`Titan-release.apk`** — signed release build, best playback performance (this is the one you want)
+- `Titan-debug.apk` — diagnostics build
 
 **Windows — grab `Titan-win-x64.zip` from the [**Titan Latest Build** release](../../releases/tag/titan-latest):**
 
@@ -137,9 +137,9 @@ Buffer profiles never change **what you see** — with the 4K lock the visual qu
 
 ## Why it plays 4K smoothly (when the websites stutter)
 
-The sites' in-browser players use `hls.js` with MSE, small buffers (~8–40 s / ~24 MB) and aggressive adaptive switching — on a 16–20 Mbps 4K tier that means constant rebuffering on any network dip. LoLTube does it natively:
+The sites' in-browser players use `hls.js` with MSE, small buffers (~8–40 s / ~24 MB) and aggressive adaptive switching — on a 16–20 Mbps 4K tier that means constant rebuffering on any network dip. Titan does it natively:
 
-| Problem on the websites | LoLTube fix |
+| Problem on the websites | Titan fix |
 |---|---|
 | Small MSE buffer (12–24 MB ≈ seconds of 4K) | **Media3/ExoPlayer time-based buffers** — 45–120 s on Deep 4K (configurable per profile) |
 | ABR oscillation (constant up/down switching = decoder reconfig stalls) | Hysteresis-heavy adaptive selection, or the hard **4K lock** that pins the top rendition |
@@ -170,7 +170,7 @@ Switchable live from the player controls (aspect + stretch buttons, persisted as
 ## How stream resolution works
 
 1. You pick a title (catalog from Stremio's public **Cinemeta** API — keyless, includes IMDb ids + TMDB ids + episode lists).
-2. LoLTube loads the provider's embed page (`vidfast.vc/movie/tt…`, `vidcore.io/…`, `mapple.fun/watch/movie/{tmdb}…`) inside a **hidden, muted WebView** with popups and ad-redirects blocked.
+2. Titan loads the provider's embed page (`vidfast.vc/movie/tt…`, `vidcore.io/…`, `mapple.fun/watch/movie/{tmdb}…`) inside a **hidden, muted WebView** with popups and ad-redirects blocked.
 3. An injected hook (document-start) watches the page's own `XMLHttpRequest`/`fetch`/media-element traffic and captures the real `.m3u8`/`.mpd`/`.mp4` URLs — the page performs all of its own token/crypto work, nothing is forged.
 4. Candidates are verified natively (correct headers, master-playlist detection) and the best one is handed to the native player.
 5. **Subtitles:** the same hidden page seeds your preferred language into the site's own selector, so the page downloads the subtitle it would pair with *that exact stream copy* — the harvester captures those bytes and playback uses them directly (**site-synced**, correct timeline by construction). Fallback: the provider's token-free `wyzie` listing (SRT/VTT), and embedded manifest tracks. Mapple's `/client-stream` fragment proxy is handled transparently by an OkHttp interceptor.

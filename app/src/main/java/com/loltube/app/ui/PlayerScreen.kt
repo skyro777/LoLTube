@@ -12,7 +12,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -55,15 +57,14 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,7 +83,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
@@ -91,6 +95,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +118,7 @@ import com.loltube.app.providers.PlaybackRequest
 import com.loltube.app.providers.ProviderId
 import com.loltube.app.providers.Providers
 import com.loltube.app.player.PlayerViewModel
+import com.loltube.app.ui.theme.*
 import com.loltube.app.util.AppLog
 import com.loltube.app.util.Format
 import com.loltube.app.util.TvHelper
@@ -167,6 +173,7 @@ fun PlayerScreen(
     val cueText by vm.cueText.collectAsState()
     val subDelayMs by vm.subDelayMs.collectAsState()
     val subStyle by vm.subStyle.collectAsState()
+    val subOverlayActive by vm.subOverlayActive.collectAsState()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var statsVisible by remember { mutableStateOf(false) }
@@ -614,12 +621,16 @@ fun PlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(28.dp),
+                        .padding(28.dp)
+                        .background(Color(0xCC101220), RoundedCornerShape(12.dp))
+                        .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                        .padding(24.dp),
                 ) {
                     Text(
                         "Couldn't get a stream",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        color = DangerColor,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -630,16 +641,16 @@ fun PlayerScreen(
                     )
                     Spacer(Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { vm.retry(null) }) { Text("Retry") }
+                        GradientButton("Retry", onClick = { vm.retry(null) })
                         val fb = fallbackEmbed(request)
                         if (fb != null) {
-                            Button(onClick = { onOpenWebView(fb) }) { Text("Open in WebView") }
+                            GhostButton("Open in WebView", onClick = { onOpenWebView(fb) })
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ProviderId.entries.forEach { p ->
-                            OutlinedButton(onClick = { vm.retry(p) }) { Text(p.label) }
+                            GhostButton(p.label, onClick = { vm.retry(p) })
                         }
                     }
                 }
@@ -658,8 +669,9 @@ fun PlayerScreen(
         // ---------------- gesture indicator ----------------
         gestureIndicator?.let { ind ->
             Surface(
-                color = Color(0xE6141418),
-                shape = RoundedCornerShape(14.dp),
+                color = PanelBg,
+                border = BorderStroke(1.dp, PanelBorder),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 Column(
@@ -675,7 +687,7 @@ fun PlayerScreen(
                                 modifier = Modifier.size(34.dp),
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text("${ind.pct}%", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("${ind.pct}%", color = TextPrimary, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
                                 progress = { ind.pct / 100f },
@@ -692,7 +704,7 @@ fun PlayerScreen(
                                 modifier = Modifier.size(34.dp),
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text("${ind.pct}%", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("${ind.pct}%", color = TextPrimary, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
                                 progress = { ind.pct / 100f },
@@ -709,7 +721,7 @@ fun PlayerScreen(
                                 modifier = Modifier.size(34.dp),
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(Format.time(ind.targetMs), color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(Format.time(ind.targetMs), color = TextPrimary, fontWeight = FontWeight.Bold)
                             val dSec = ind.deltaMs / 1000
                             Text(
                                 (if (dSec >= 0) "+$dSec" else "$dSec") + "s",
@@ -723,42 +735,54 @@ fun PlayerScreen(
 
         // ---------------- seek flash ----------------
         seekFlash?.let { flash ->
-            Surface(
-                color = Color(0xB3000000),
-                shape = RoundedCornerShape(10.dp),
+            Text(
+                flash,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                style = TextStyle(
+                    shadow = Shadow(Color.Black.copy(alpha = 0.75f), blurRadius = 20f),
+                ),
                 modifier = Modifier.align(Alignment.Center),
-            ) {
-                Text(
-                    flash,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
-                )
-            }
+            )
         }
 
         // ---------------- floating message ----------------
         message?.let { msg ->
             Surface(
-                color = Color(0xE6222222),
-                shape = RoundedCornerShape(10.dp),
+                color = PanelBg,
+                border = BorderStroke(1.dp, CardHoverBorder),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 70.dp),
             ) {
-                Text(
-                    msg,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    color = Color.White,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(AccentViolet, CircleShape)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        msg,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
         // ---------------- next episode overlay ----------------
         pendingNext?.let { next ->
             Surface(
-                color = Color(0xF2101014),
-                shape = RoundedCornerShape(14.dp),
+                color = Color(0xCC101220),
+                border = BorderStroke(1.dp, CardBorder),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(28.dp),
@@ -779,8 +803,8 @@ fun PlayerScreen(
                     Text("in ${next.countdown}s", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { vm.cancelNext() }) { Text("Cancel") }
-                        Button(onClick = { vm.playNextNow() }) { Text("Play now") }
+                        GhostButton("Cancel", onClick = { vm.cancelNext() })
+                        GradientButton("Play now", onClick = { vm.playNextNow() })
                     }
                 }
             }
@@ -808,10 +832,12 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xB3000000),
-                            0.12f to Color.Transparent,
+                            0f to Color(0xE6060609),
+                            0.12f to Color(0x4D060609),
+                            0.24f to Color.Transparent,
                             0.82f to Color.Transparent,
-                            1f to Color(0xCC000000),
+                            0.91f to Color(0x80060609).copy(alpha = 0.45f),
+                            1f to Color(0xF2060609),
                         )
                     ),
             ) {
@@ -823,12 +849,12 @@ fun PlayerScreen(
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
                     IconButton(onClick = { vm.saveProgress(); onBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextPrimary)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
                             details?.name ?: activeReq.title,
-                            color = Color.White,
+                            color = TextPrimary,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -841,7 +867,7 @@ fun PlayerScreen(
                         if (epInfo != null) {
                             Text(
                                 epInfo,
-                                color = Color(0xFFBBBBCC),
+                                color = TextSecondary,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                             )
@@ -861,8 +887,9 @@ fun PlayerScreen(
                 // stats panel
                 if (statsVisible) {
                     Surface(
-                        color = Color(0xCC101014),
-                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xCC101220),
+                        border = BorderStroke(1.dp, PanelBorder),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .align(Alignment.Start)
                             .padding(horizontal = 20.dp),
@@ -889,9 +916,9 @@ fun PlayerScreen(
                 var lastScrubApply by remember { mutableStateOf(0L) }
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text(Format.time(if (dragging) dragPos.toLong() else positionMs), color = Color.White, fontSize = 12.sp)
+                        Text(Format.time(if (dragging) dragPos.toLong() else positionMs), color = TextSecondary, fontSize = 11.5.sp)
                         Spacer(Modifier.weight(1f))
-                        Text(Format.time(durationMs), color = Color(0xFFBBBBCC), fontSize = 12.sp)
+                        Text(Format.time(durationMs), color = TextSecondary, fontSize = 11.5.sp)
                     }
                     Slider(
                         value = (if (dragging) dragPos else positionMs.toFloat())
@@ -912,6 +939,18 @@ fun PlayerScreen(
                             dragging = false
                         },
                         valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(
+                            activeTrackColor = AccentMid,
+                            inactiveTrackColor = CardBorder,
+                            thumbColor = Color.White,
+                            activeTickColor = AccentMid,
+                            inactiveTickColor = CardBorder,
+                            disabledActiveTrackColor = AccentMid,
+                            disabledInactiveTrackColor = CardBorder,
+                            disabledThumbColor = Color.White,
+                            disabledActiveTickColor = AccentMid,
+                            disabledInactiveTickColor = CardBorder,
+                        ),
                     )
                 }
 
@@ -925,36 +964,54 @@ fun PlayerScreen(
                         .padding(bottom = 10.dp),
                 ) {
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { vm.seekDelta(-15_000) }) {
-                        Icon(Icons.Filled.FastRewind, "Rewind 15s", tint = Color.White, modifier = Modifier.size(30.dp))
+                    IconButton(
+                        onClick = { vm.seekDelta(-15_000) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(ChipBg, CircleShape)
+                            .border(1.dp, PanelBorder, CircleShape),
+                    ) {
+                        Icon(Icons.Filled.FastRewind, "Rewind 15s", tint = TextPrimary, modifier = Modifier.size(30.dp))
                     }
                     IconButton(
                         onClick = { vm.togglePlayPause() },
                         modifier = Modifier
                             .size(62.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            .shadow(
+                                elevation = 16.dp,
+                                shape = CircleShape,
+                                ambientColor = AccentBlue.copy(alpha = 0.5f),
+                                spotColor = AccentBlue.copy(alpha = 0.5f),
+                            )
+                            .background(AccentBrushH, CircleShape),
                     ) {
                         Icon(
                             if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             if (isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(34.dp),
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp),
                         )
                     }
-                    IconButton(onClick = { vm.seekDelta(15_000) }) {
-                        Icon(Icons.Filled.FastForward, "Forward 15s", tint = Color.White, modifier = Modifier.size(30.dp))
+                    IconButton(
+                        onClick = { vm.seekDelta(15_000) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(ChipBg, CircleShape)
+                            .border(1.dp, PanelBorder, CircleShape),
+                    ) {
+                        Icon(Icons.Filled.FastForward, "Forward 15s", tint = TextPrimary, modifier = Modifier.size(30.dp))
                     }
                     Spacer(Modifier.weight(1f))
 
                     // subtitles (embedded manifest tracks + downloaded sidecars)
                     Box {
                         MenuButton(
-                            icon = { Icon(Icons.Filled.Subtitles, null, tint = Color.White) },
+                            icon = { Icon(Icons.Filled.Subtitles, null, tint = TextSecondary) },
                             label = activeSubLabel?.take(7) ?: "Subs",
                             open = openMenu == "subs",
                             onClick = { openMenu = if (openMenu == "subs") null else "subs" },
                         )
-                        DropdownMenu(expanded = openMenu == "subs", onDismissRequest = { openMenu = null }) {
+                        DropdownMenu(expanded = openMenu == "subs", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                             DropdownMenuItem(text = { Text("Off") }, onClick = { vm.selectSubtitle(null); openMenu = null })
                             if (siteSyncSubs.isNotEmpty()) {
                                 DropdownMenuItem(
@@ -1000,15 +1057,15 @@ fun PlayerScreen(
 
                     // subtitle SYNC (per-source, instant nudge — fixes the
                     // 2–6s ahead/behind drift each source's copy has)
-                    if (activeSubLabel != null) {
+                    if (subOverlayActive) {
                         Box {
                             MenuButton(
-                                icon = { Icon(Icons.Filled.Timer, null, tint = Color.White) },
+                                icon = { Icon(Icons.Filled.Timer, null, tint = TextSecondary) },
                                 label = syncShort(subDelayMs),
                                 open = openMenu == "subsync",
                                 onClick = { openMenu = if (openMenu == "subsync") null else "subsync" },
                             )
-                            DropdownMenu(expanded = openMenu == "subsync", onDismissRequest = { openMenu = null }) {
+                            DropdownMenu(expanded = openMenu == "subsync", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                                 DropdownMenuItem(
                                     text = { Text("Subtitles early → make them later (+)\nSubtitles late → make them earlier (−)\nrange ±60s, ms precision", style = MaterialTheme.typography.labelSmall) },
                                     onClick = {},
@@ -1039,12 +1096,12 @@ fun PlayerScreen(
                     if (seriesDetails != null && seriesDetails.type == "series" && seriesDetails.episodes.isNotEmpty()) {
                         Box {
                             MenuButton(
-                                icon = { Icon(Icons.Filled.PlaylistPlay, null, tint = Color.White) },
+                                icon = { Icon(Icons.Filled.PlaylistPlay, null, tint = TextSecondary) },
                                 label = "Episodes",
                                 open = openMenu == "episodes",
                                 onClick = { openMenu = if (openMenu == "episodes") null else "episodes" },
                             )
-                            DropdownMenu(expanded = openMenu == "episodes", onDismissRequest = { openMenu = null }) {
+                            DropdownMenu(expanded = openMenu == "episodes", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                                 var seasonPick by remember(activeReq.season) {
                                     mutableStateOf(activeReq.season ?: seriesDetails.seasons.firstOrNull { it > 0 } ?: 1)
                                 }
@@ -1110,12 +1167,12 @@ fun PlayerScreen(
                     if (audioLanguages.size > 1) {
                         Box {
                             MenuButton(
-                                icon = { Icon(Icons.Filled.Audiotrack, null, tint = Color.White) },
+                                icon = { Icon(Icons.Filled.Audiotrack, null, tint = TextSecondary) },
                                 label = activeAudio ?: "Audio",
                                 open = openMenu == "audio",
                                 onClick = { openMenu = if (openMenu == "audio") null else "audio" },
                             )
-                            DropdownMenu(expanded = openMenu == "audio", onDismissRequest = { openMenu = null }) {
+                            DropdownMenu(expanded = openMenu == "audio", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                                 audioLanguages.forEach { lang ->
                                     DropdownMenuItem(
                                         text = { Text(lang) },
@@ -1129,12 +1186,12 @@ fun PlayerScreen(
                     // aspect
                     Box {
                         MenuButton(
-                            icon = { Icon(Icons.Filled.AspectRatio, null, tint = Color.White) },
+                            icon = { Icon(Icons.Filled.AspectRatio, null, tint = TextSecondary) },
                             label = aspectShort(aspectMode),
                             open = openMenu == "aspect",
                             onClick = { openMenu = if (openMenu == "aspect") null else "aspect" },
                         )
-                        DropdownMenu(expanded = openMenu == "aspect", onDismissRequest = { openMenu = null }) {
+                        DropdownMenu(expanded = openMenu == "aspect", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                             AspectMode.entries.forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text(m.label) },
@@ -1147,12 +1204,12 @@ fun PlayerScreen(
                     // manual stretch (vertical/horizontal, on top of the aspect mode)
                     Box {
                         MenuButton(
-                            icon = { Icon(Icons.Filled.OpenInFull, null, tint = Color.White) },
+                            icon = { Icon(Icons.Filled.OpenInFull, null, tint = TextSecondary) },
                             label = stretchShort(stretchYPct, stretchXPct),
                             open = openMenu == "stretch",
                             onClick = { openMenu = if (openMenu == "stretch") null else "stretch" },
                         )
-                        DropdownMenu(expanded = openMenu == "stretch", onDismissRequest = { openMenu = null }) {
+                        DropdownMenu(expanded = openMenu == "stretch", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                             DropdownMenuItem(
                                 text = { Text("For movies with bars burned into the picture\nand screens needing sideways stretch", style = MaterialTheme.typography.labelSmall) },
                                 onClick = {},
@@ -1184,12 +1241,12 @@ fun PlayerScreen(
                     // quality
                     Box {
                         MenuButton(
-                            icon = { Icon(Icons.Filled.Bolt, null, tint = Color.White) },
+                            icon = { Icon(Icons.Filled.Bolt, null, tint = TextSecondary) },
                             label = qualityShort(qualityMode, ladderTop),
                             open = openMenu == "quality",
                             onClick = { openMenu = if (openMenu == "quality") null else "quality" },
                         )
-                        DropdownMenu(expanded = openMenu == "quality", onDismissRequest = { openMenu = null }) {
+                        DropdownMenu(expanded = openMenu == "quality", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                             QualityMode.entries.forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text(qualityMenuLabel(m, ladderTop)) },
@@ -1202,12 +1259,12 @@ fun PlayerScreen(
                     // provider switch
                     Box {
                         MenuButton(
-                            icon = { Icon(Icons.Filled.SwapHoriz, null, tint = Color.White) },
+                            icon = { Icon(Icons.Filled.SwapHoriz, null, tint = TextSecondary) },
                             label = "Source",
                             open = openMenu == "provider",
                             onClick = { openMenu = if (openMenu == "provider") null else "provider" },
                         )
-                        DropdownMenu(expanded = openMenu == "provider", onDismissRequest = { openMenu = null }) {
+                        DropdownMenu(expanded = openMenu == "provider", onDismissRequest = { openMenu = null }, containerColor = MaterialTheme.colorScheme.surface) {
                             ProviderId.entries.forEach { p ->
                                 DropdownMenuItem(
                                     text = { Text("Switch to ${p.label}") },
@@ -1286,6 +1343,7 @@ private fun SubtitleOverlay(
             com.loltube.app.data.SubColor.YELLOW -> Color(0xFFFFE14D)
             com.loltube.app.data.SubColor.CYAN -> Color(0xFF4DE5FF)
             com.loltube.app.data.SubColor.SILVER -> Color(0xFFC9CDD4)
+            else -> TextPrimary
         }
         val bgAlpha = (style.bgPct / 100f) * 0.78f
         Text(
@@ -1369,10 +1427,10 @@ private fun fallbackEmbed(request: PlaybackRequest): String? =
  *  - ZOOM: uniform zoom from the full-screen surface — scale only the
  *    deficient axis by rel (video-space-uniform), cropping that axis at the
  *    screen edge. Proportions preserved, sides/top slightly cropped.
- *  - FIT: letterbox. With manual stretch > 100% it upgrades to COVER so the
+ *  - FIT: letterbox. With any manual stretch (≠ 100%) it upgrades to COVER so the
  *    stretch starts from a full screen (fill first, then stretch further —
  *    the excess crops at the screen edges, never "behind" bars).
- *  - [stretchYPct]/[stretchXPct] (100–160%) are manual multipliers applied on
+ *  - [stretchYPct]/[stretchXPct] (60–160%) are manual multipliers applied on
  *    top of COVER — for movies with black bars burned into the frame (no
  *    player can detect those) and for screens that need sideways stretch.
  */
@@ -1391,7 +1449,7 @@ private fun applyAspectTransform(
         ?: (16f / 9f) // sensible default until the size is reported
 
     val rel = videoAspect / screenAspect // >1: video wider than screen
-    val anyManual = stretchYPct > 100 || stretchXPct > 100
+    val anyManual = stretchYPct != 100 || stretchXPct != 100
 
     // pure letterbox: FIT, or AUTO on a matching ratio, with stretch off
     val letterbox = !anyManual && (
@@ -1429,17 +1487,31 @@ private fun applyAspectTransform(
 
 @Composable
 private fun Badge(text: String, highlight: Boolean = false) {
-    Surface(
-        color = if (highlight) MaterialTheme.colorScheme.primary else Color(0x88000000),
-        contentColor = if (highlight) MaterialTheme.colorScheme.onPrimary else Color.White,
-        shape = RoundedCornerShape(6.dp),
-    ) {
-        Text(
-            text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-        )
+    if (highlight) {
+        // "4K"-class resolution badge — accent gradient chip, white bold text
+        Box(Modifier.background(AccentBrushH, RoundedCornerShape(6.dp))) {
+            Text(
+                text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+        }
+    } else {
+        Surface(
+            color = Color(0xCC101220),
+            border = BorderStroke(1.dp, ChipBorder),
+            shape = RoundedCornerShape(6.dp),
+        ) {
+            Text(
+                text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextSecondary,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 
@@ -1449,9 +1521,9 @@ private fun StatLine(label: String, value: String) {
         Text(
             "$label: ",
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = TextSecondary,
         )
-        Text(value, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 12.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1462,10 +1534,13 @@ private fun MenuButton(
     open: Boolean,
     onClick: () -> Unit,
 ) {
+    // Titan ghost chip: chip background, panel border; accent border + bright
+    // label while the menu it owns is open.
     Surface(
-        color = if (open) Color(0x40FFB300) else Color(0x33000000),
-        contentColor = Color.White,
-        shape = RoundedCornerShape(8.dp),
+        color = ChipBg,
+        contentColor = TextSecondary,
+        border = BorderStroke(1.dp, if (open) AccentBlue else PanelBorder),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Row(
@@ -1474,8 +1549,45 @@ private fun MenuButton(
         ) {
             icon()
             Spacer(Modifier.width(5.dp))
-            Text(label, fontSize = 12.sp, maxLines = 1)
+            Text(
+                label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (open) TextPrimary else TextSecondary,
+                maxLines = 1,
+            )
         }
+    }
+}
+
+/** Primary pill on the blue→violet accent gradient (Retry / Play now). */
+@Composable
+private fun GradientButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(AccentBrushH)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Secondary ghost pill — chip background, panel border. */
+@Composable
+private fun GhostButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(ChipBg)
+            .border(1.dp, PanelBorder, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
