@@ -102,8 +102,8 @@ fun PosterCard(
                     shadowElevation = glow
                     shape = cardShape
                     // tint the focus shadow towards the Titan blue accent
-                    ambientColor = AccentBlue.copy(alpha = 0.4f)
-                    spotColor = AccentBlue.copy(alpha = 0.4f)
+                    ambientShadowColor = AccentBlue.copy(alpha = 0.4f)
+                    spotShadowColor = AccentBlue.copy(alpha = 0.4f)
                 }
                 .clip(cardShape)
                 .background(ChipBg)

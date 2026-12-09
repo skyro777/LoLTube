@@ -411,7 +411,7 @@ private fun HeroCard(entry: CatalogEntry, cardWidth: Dp, onClick: () -> Unit) {
                 scaleY = scale
                 shadowElevation = glow
                 shape = cardShape
-                spotColor = glowSpot
+                spotShadowColor = glowSpot
             }
             .clip(cardShape)
             .background(CardBg)
@@ -562,7 +562,7 @@ private fun ContinueCard(
                 .graphicsLayer {
                     shadowElevation = glow
                     shape = cardShape
-                    spotColor = glowSpot
+                    spotShadowColor = glowSpot
                 }
                 .clip(cardShape)
                 .background(CardBg)
