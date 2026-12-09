@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -127,15 +128,20 @@ fun HomeScreen(
                     .border(1.dp, CardBorder, RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                "Titan",
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    brush = WordmarkBrush,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.2.sp,
-                ),
-            )
-            Spacer(Modifier.width(14.dp))
+            // Adaptive header: on narrow screens (<360dp) the wordmark is dropped so the
+            // search pill keeps a comfortable text area; the logo alone carries the brand.
+            val showWordmark = LocalConfiguration.current.screenWidthDp >= 360
+            if (showWordmark) {
+                Text(
+                    "Titan",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        brush = WordmarkBrush,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.2.sp,
+                    ),
+                )
+                Spacer(Modifier.width(14.dp))
+            }
             val searchInteraction = remember { MutableInteractionSource() }
             val searchFocused by searchInteraction.collectIsFocusedAsState()
             OutlinedTextField(
